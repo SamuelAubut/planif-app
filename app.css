@@ -163,3 +163,20 @@ textarea { width: 100%; font: inherit; padding: 10px; border-radius: 12px; borde
 input[type=date], select { font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); max-width: 100%; }
 input.num { width: 64px; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .sheet .row .btn { flex: none; }
+
+/* Équipe */
+.prow { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--line); }
+.prow:first-child { border-top: 0; }
+.pname { font-weight: 650; }
+.pline { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.pline b { color: var(--ink); font-weight: 600; }
+.pstat { font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 999px; white-space: nowrap; flex: none; }
+.pstat.free { background: #dcf5e8; color: #0b6b45; } .pstat.part { background: #fff1d6; color: #8a5200; } .pstat.busy { background: var(--line); color: var(--muted); }
+@media (prefers-color-scheme: dark) { .pstat.free { background: #15382b; color: #7be0b3; } .pstat.part { background: #4a3510; color: #ffd48a; } }
+.picks { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 999px; padding: 6px 11px; font-size: 13px; cursor: pointer; }
+.pick.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+.chk { display: flex; gap: 8px; align-items: center; font-size: 14px; margin: 4px 2px; color: var(--muted); }
+.nav .mid input[type=date] { font-weight: 700; text-align: center; }
+.nav .mid small { margin-top: 2px; }
+.tabs button { font-size: 10.5px; }

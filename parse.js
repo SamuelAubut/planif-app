@@ -36,7 +36,7 @@
     for (var c = 7; c <= 41; c += 2) {
       var name = val(ws, c, 3);
       if (!name) continue;
-      var group = String(val(ws, c, 1) || '');
+      var group = String(val(ws, c, 1) || '').replace(/\s+/g, '');
       var base = num(val(ws, c, 6)), ev = num(val(ws, c, 7));
       courses.push({
         id: colName(c), col: c, group: group,
@@ -44,10 +44,11 @@
         name: String(name),
         ministry: String(val(ws, c, 4) || ''),
         module: String(val(ws, c, 5) || ''),
+        teacher: String(val(ws, c, 2) || ''),
         base: base, evalH: ev, total: base + ev
       });
     }
-    var days = [], cur = null, lastRow = 229;
+    var days = [], dates = [], cur = null, lastRow = 229;
     var ref = ws['!ref'] ? ws['!ref'].match(/(\d+)$/) : null;
     if (ref) lastRow = parseInt(ref[1], 10);
     for (var r = 10; r <= lastRow; r++) {
@@ -55,7 +56,7 @@
       var per = String(val(ws, 6, r) || '').trim();
       if (typeof d === 'number') {
         cur = { date: serialToISO(d), note: '', kind: null, slots: { Am: [], Pm: [] }, notes: { Am: '', Pm: '' } };
-        days.push(cur);
+        days.push(cur); dates.push(cur.date);
         var k = DAY_KINDS[rgb(cell(ws, 4, r)) || ''] || DAY_KINDS[rgb(cell(ws, 7, r)) || ''];
         if (k) cur.kind = k;
       }
@@ -77,7 +78,7 @@
     // Ne garde que les jours utiles
     days = days.filter(function (d) { return d.slots.Am.length || d.slots.Pm.length || d.note || d.kind; });
     var teacher = String(val(ws, 7, 2) || val(ws, 9, 2) || '');
-    return { sheet: sheetName, teacher: teacher, courses: courses, days: days };
+    return { sheet: sheetName, teacher: teacher, courses: courses, days: days, dates: dates };
   }
 
   function parseWorkbook(wb, sheetName) {
@@ -86,7 +87,49 @@
     return parseSheet(wb.Sheets[name], name);
   }
 
-  var api = { parseSheet: parseSheet, parseWorkbook: parseWorkbook, serialToISO: serialToISO };
+
+  function hiddenSet(wb) {
+    var h = {};
+    ((wb.Workbook && wb.Workbook.Sheets) || []).forEach(function (s) { if (s.Hidden) h[s.name] = true; });
+    return h;
+  }
+  // Onglets utilisables pour le choix de l'onglet personnel
+  function visibleSheetNames(wb) {
+    var h = hiddenSet(wb);
+    return wb.SheetNames.filter(function (n) { return n.charAt(0) !== '_' && !h[n]; });
+  }
+
+  /* Occupation de tous les enseignants et de tous les groupes (onglets de la planification) */
+  function buildTeam(wb) {
+    var hid = hiddenSet(wb), teacherNames = [];
+    var te = wb.Sheets['_Enseignants'];
+    if (te) for (var r = 1; r < 200; r++) { var v = val(te, 1, r); if (v) teacherNames.push(String(v).trim()); }
+    var out = { teachers: {}, groups: {} };
+    function pack(ds, labelFn) {
+      var o = {};
+      ds.days.forEach(function (d) {
+        var am = [], pm = [];
+        d.slots.Am.forEach(function (s) { am.push([labelFn(ds, s), s.h]); });
+        d.slots.Pm.forEach(function (s) { pm.push([labelFn(ds, s), s.h]); });
+        if (am.length || pm.length) o[d.date] = [am, pm];
+      });
+      return o;
+    }
+    function course(ds, s) { for (var i = 0; i < ds.courses.length; i++) if (ds.courses[i].id === s.c) return ds.courses[i]; return {}; }
+    wb.SheetNames.forEach(function (n) {
+      if (n.charAt(0) === '_' || hid[n]) return;
+      var ws = wb.Sheets[n], g1 = val(ws, 7, 1), g2 = val(ws, 7, 2);
+      var isGroup = String(g1 || '').replace(/\s+/g, '') === n.replace(/\s+/g, '');
+      var isTeacher = !isGroup && (teacherNames.indexOf(n) >= 0 || String(g2 || '').trim() === n);
+      if (!isGroup && !isTeacher) return;
+      var ds = parseSheet(ws, n);
+      if (isGroup) out.groups[n] = pack(ds, function (d, s) { var c = course(d, s); return c.name + (c.teacher ? ' · ' + c.teacher : ''); });
+      else out.teachers[n] = pack(ds, function (d, s) { var c = course(d, s); return c.name + (c.group ? ' · ' + c.group : ''); });
+    });
+    return out;
+  }
+
+  var api = { parseSheet: parseSheet, parseWorkbook: parseWorkbook, serialToISO: serialToISO, buildTeam: buildTeam, visibleSheetNames: visibleSheetNames };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PlanifParse = api;
 })(typeof self !== 'undefined' ? self : this);

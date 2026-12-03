@@ -13,6 +13,7 @@
     month: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M3 9h18M8 13h.01M12 13h.01M16 13h.01M8 17h.01M12 17h.01"/></svg>',
     course: '<svg viewBox="0 0 24 24"><path d="M4 5h11a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3z"/><path d="M8 9h6M8 13h6"/></svg>',
     stats: '<svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
+    team: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.9 4 4.5"/></svg>',
     gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
   };
 
@@ -23,6 +24,7 @@
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   var settings = Object.assign({}, DEF_SETTINGS, load('planif.settings', {}));
   var DATA = load('planif.data', null) || window.DEFAULT_DATA || null;
+  var TEAM = load('planif.team', null);
   // Modifications de l'utilisateur : annulations, déplacements, ajouts, notes, heures
   var ED = Object.assign({ status: {}, move: {}, time: {}, note: {}, adds: [] }, load('planif.edits', {}));
   function saveED() { save('planif.edits', ED); }
@@ -172,13 +174,20 @@
   }
 
   /* ---------- État ---------- */
-  var state = { tab: 'today', weekStart: null, month: null, sel: null, open: null, sheet: false, edit: null, showMove: false };
+  var state = { team: null, tab: 'today', weekStart: null, month: null, sel: null, open: null, sheet: false, edit: null, showMove: false };
   var now = nowDate();
   function resetNav() {
     var t = iso(now);
     state.weekStart = iso(mondayOf(parse(t)));
     state.month = t.slice(0, 7);
     state.sel = t;
+    var old = state.team || {};
+    state.team = { mode: old.mode || 'free', date: nextBizDay(t, 0), per: old.per || 'day', only: !!old.only, sel: old.sel || {}, fper: old.fper || 'Am' };
+  }
+  function nextBizDay(dateISO, dir) {
+    var d = parse(dateISO); if (dir) d = addDays(d, dir);
+    while (d.getDay() === 0 || d.getDay() === 6) d = addDays(d, dir < 0 ? -1 : 1);
+    return iso(d);
   }
   resetNav();
   reindex();
@@ -410,6 +419,85 @@
     return h + '</div>';
   }
 
+
+  /* ---------- Équipe : qui est libre ? ---------- */
+  function busyList(kind, name, date, per) {
+    if (kind === 't' && DATA && name === DATA.teacher) {
+      var d = EFF[date], out = [];
+      if (d) d.slots[per].forEach(function (s) { var c = courseById[s.c]; if (counted(s) && c) out.push([c.name + ' · ' + c.group, s.h]); });
+      return out;
+    }
+    var m = TEAM[kind === 't' ? 'teachers' : 'groups'][name], e = m && m[date];
+    return e ? e[per === 'Am' ? 0 : 1] : [];
+  }
+  function groupActive(name, date) {
+    var m = TEAM.groups[name], lo = iso(addDays(parse(date), -60)), hi = iso(addDays(parse(date), 60));
+    for (var k in m) if (k >= lo && k <= hi) return true;
+    return false;
+  }
+  function calSet() {
+    if (!DATA || !DATA.dates) return null;
+    var o = {}; DATA.dates.forEach(function (d) { o[d] = 1; }); return o;
+  }
+  function teamEnd() {
+    var mx = '';
+    ['teachers', 'groups'].forEach(function (g) { for (var n in TEAM[g]) for (var k in TEAM[g][n]) if (k > mx) mx = k; });
+    return mx;
+  }
+  function personRow(kind, name, date, pers) {
+    var lines = '', freeN = 0;
+    pers.forEach(function (p) {
+      var b = busyList(kind, name, date, p);
+      if (!b.length) freeN++;
+      else lines += '<div class="pline"><b>' + (p === 'Am' ? 'Matin' : 'Après-midi') + '</b> ' + b.map(function (x) { return esc(x[0]) + ' (' + fmtH(x[1]) + ')'; }).join(' ; ') + '</div>';
+    });
+    var cls = freeN === pers.length ? 'free' : freeN === 0 ? 'busy' : 'part';
+    var free = pers.filter(function (p) { return !busyList(kind, name, date, p).length; });
+    var txt = cls === 'free' ? 'Libre' : cls === 'busy' ? 'Occupé' : 'Libre ' + (free[0] === 'Am' ? 'le matin' : 'l’après-midi');
+    return { cls: cls, name: name, html: '<div class="prow ' + cls + '"><div class="pmain"><div class="pname">' + esc(name) + (kind === 't' && DATA && name === DATA.teacher ? ' <span class="chip">toi</span>' : '') + '</div>' + lines + '</div><span class="pstat ' + cls + '">' + txt + '</span></div>' };
+  }
+  function viewTeam() {
+    var T = state.team, h = top('Équipe', 'Qui est libre, et quand');
+    if (!TEAM) return h + '<div class="card"><h2>Horaires de l’équipe</h2><p style="margin:0 0 12px">Les horaires des autres enseignants et des groupes ne sont pas encore chargés. Réimporte ton fichier Excel : ils sont lus dans le même fichier, sur cet appareil seulement.</p><button class="btn" data-a="pick">Importer mon fichier Excel</button></div>';
+    h += '<div class="seg" style="margin:4px 0 8px"><button data-a="tmode" data-v="free" class="' + (T.mode === 'free' ? 'on' : '') + '">Qui est libre ?</button><button data-a="tmode" data-v="find" class="' + (T.mode === 'find' ? 'on' : '') + '">Trouver une date</button></div>';
+    var tn = Object.keys(TEAM.teachers).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
+    var gn = Object.keys(TEAM.groups).sort();
+    if (T.mode === 'free') {
+      var pers = T.per === 'day' ? ['Am', 'Pm'] : [T.per], day = EFF[T.date];
+      h += '<div class="nav"><button data-a="tday" data-v="-1">‹</button><div class="mid"><input type="date" data-a="tdate" value="' + T.date + '"><small>' + cap(longDate(parse(T.date))) + '</small></div><button data-a="tday" data-v="0">Auj.</button><button data-a="tday" data-v="1">›</button></div>';
+      h += '<div class="seg" style="margin:2px 0 8px"><button data-a="tper" data-v="day" class="' + (T.per === 'day' ? 'on' : '') + '">Journée</button><button data-a="tper" data-v="Am" class="' + (T.per === 'Am' ? 'on' : '') + '">Matin</button><button data-a="tper" data-v="Pm" class="' + (T.per === 'Pm' ? 'on' : '') + '">Après-midi</button></div>';
+      if (calSet() && !calSet()[T.date]) h += '<div class="banner none">Aucune journée de cours à cette date (hors calendrier).</div>';
+      if (day && day.kind) h += '<div class="banner ' + day.kind + '">' + esc(day.note || KIND_LABEL[day.kind]) + '</div>';
+      h += '<label class="chk"><input type="checkbox" data-a="tonly"' + (T.only ? ' checked' : '') + '> Seulement les personnes libres</label>';
+      [['Enseignants', tn.map(function (n) { return personRow('t', n, T.date, pers); })],
+       ['Groupes', gn.filter(function (n) { return groupActive(n, T.date); }).map(function (n) { return personRow('g', n, T.date, pers); })]].forEach(function (sec) {
+        var rows = sec[1], nf = rows.filter(function (r) { return r.cls === 'free'; }).length;
+        rows.sort(function (a, b) { var o = { free: 0, part: 1, busy: 2 }; return o[a.cls] - o[b.cls] || a.name.localeCompare(b.name, 'fr'); });
+        if (T.only) rows = rows.filter(function (r) { return r.cls !== 'busy'; });
+        h += '<div class="section-title">' + sec[0] + ' — ' + nf + ' libre' + (nf > 1 ? 's' : '') + ' sur ' + sec[1].length + '</div><div class="card" style="padding:4px 14px">' + (rows.map(function (r) { return r.html; }).join('') || '<div class="note" style="padding:10px 0">Personne.</div>') + '</div>';
+      });
+    } else {
+      var chips = function (kind, arr) { return arr.map(function (n) { var k = kind + ':' + n; return '<button class="pick' + (T.sel[k] ? ' on' : '') + '" data-a="tsel" data-v="' + esc(k) + '">' + esc(n) + '</button>'; }).join(''); };
+      h += '<div class="card"><h2>Qui doit être libre ?</h2><div class="picks">' + chips('t', tn) + '</div><div class="section-title" style="margin:10px 0 6px">Groupes</div><div class="picks">' + chips('g', gn.filter(function (n) { return groupActive(n, iso(now)); })) + '</div><div style="margin-top:8px"><button class="mini" data-a="tclear">Tout désélectionner</button></div></div>';
+      h += '<div class="seg" style="margin:4px 0 8px"><button data-a="tfper" data-v="Am" class="' + (T.fper === 'Am' ? 'on' : '') + '">Matin</button><button data-a="tfper" data-v="Pm" class="' + (T.fper === 'Pm' ? 'on' : '') + '">Après-midi</button><button data-a="tfper" data-v="day" class="' + (T.fper === 'day' ? 'on' : '') + '">Journée entière</button></div>';
+      var keys = Object.keys(T.sel).filter(function (k) { return T.sel[k]; });
+      if (!keys.length) return h + '<div class="banner none">Choisis au moins une personne ou un groupe.</div>';
+      var need = T.fper === 'day' ? ['Am', 'Pm'] : [T.fper], end = teamEnd(), res = [], inCalendar = calSet();
+      for (var d = parse(iso(now)); iso(d) <= end && res.length < 40; d = addDays(d, 1)) {
+        if (d.getDay() === 0 || d.getDay() === 6) continue;
+        var ds = iso(d), dy = EFF[ds];
+        if (dy && (dy.kind === 'conge' || dy.kind === 'ped')) continue;
+        if (inCalendar && !inCalendar[ds]) continue;
+        var ok = keys.every(function (k) { var kind = k.charAt(0), nm = k.slice(2); return need.every(function (p) { return !busyList(kind, nm, ds, p).length; }); });
+        if (ok) res.push(ds);
+      }
+      h += '<div class="section-title">' + res.length + ' date' + (res.length > 1 ? 's' : '') + ' en commun' + (res.length === 40 ? ' (40 premières)' : '') + '</div>';
+      if (!res.length) h += '<div class="banner none">Aucune date où tout le monde est libre jusqu’à la fin de la session.</div>';
+      else h += '<div class="card" style="padding:4px 14px">' + res.map(function (ds) { var dd = Math.round((parse(ds) - parse(iso(now))) / 864e5); return '<div class="list-row" data-a="tgo" data-v="' + ds + '" style="cursor:pointer"><div><b>' + cap(longDate(parse(ds))) + '</b><small>' + (T.fper === 'day' ? 'matin et après-midi' : T.fper === 'Am' ? 'matin' : 'après-midi') + '</small></div><small>' + (dd === 0 ? 'aujourd’hui' : dd === 1 ? 'demain' : 'dans ' + dd + ' jours') + '</small></div>'; }).join('') + '</div>';
+    }
+    return h;
+  }
+
   function viewEmpty() {
     return top('Mon horaire', 'Aucune planification chargée') +
       '<div class="card"><h2>Pour commencer</h2><p style="margin:0 0 12px">Importe ton fichier de planification Excel (.xlsx), puis choisis ton onglet. Tes données restent sur cet appareil : elles ne sont envoyées nulle part.</p><button class="btn" data-a="pick">Importer mon fichier Excel</button></div>';
@@ -426,6 +514,7 @@
     h += '<div class="row" style="display:block"><label>Durée d’un bloc selon les heures<small>En minutes, pauses comprises. Ex. : 3 h = 8 h 30 → 11 h 50 = 200 min</small></label><div style="display:flex;gap:8px;margin-top:6px">' + [1, 2, 3, 4].map(function (n, i) { return '<label style="flex:1;font-size:12px;color:var(--muted)">' + n + ' h<input type="number" min="30" max="400" step="5" class="num" style="width:100%" data-a="dur" data-v="' + i + '" value="' + settings.durs[i] + '"></label>'; }).join('') + '</div></div>';
     h += '<div class="row"><label>Mettre à jour la planification<small>Choisis le nouveau fichier Excel (.xlsx). Tes annulations, déplacements et notes sont conservés.</small></label><button class="btn" data-a="pick">Importer</button></div>';
     h += '<div id="sheetpick"></div>';
+    if (DATA) h += '<div class="note" style="padding:6px 0">' + (TEAM ? 'Équipe : ' + Object.keys(TEAM.teachers).length + ' enseignants et ' + Object.keys(TEAM.groups).length + ' groupes chargés (sur cet appareil seulement).' : 'Horaires de l’équipe non chargés : réimporte ton fichier.') + '</div>';
     if (DATA) h += '<div class="row"><label>Ajouter à mon calendrier<small>Fichier .ics des séances à venir (groupe affiché)</small></label><button class="btn alt" data-a="ics">Exporter</button></div>';
     if (DATA) h += '<div class="row"><label>Effacer mes données<small>Retire la planification, les notes et les modifications de cet appareil</small></label><button class="btn danger" data-a="reset">Effacer</button></div>';
     h += '<div class="row"><label>Fermer</label><button class="btn alt" data-a="closesheet">OK</button></div></div></div>';
@@ -467,9 +556,9 @@
   }
 
   /* ---------- Rendu ---------- */
-  var TABS = [['today', 'Aujourd’hui', 'today'], ['week', 'Semaine', 'week'], ['month', 'Mois', 'month'], ['courses', 'Cours', 'course'], ['stats', 'Bilan', 'stats']];
+  var TABS = [['today', 'Aujourd’hui', 'today'], ['week', 'Semaine', 'week'], ['month', 'Mois', 'month'], ['courses', 'Cours', 'course'], ['team', 'Équipe', 'team'], ['stats', 'Bilan', 'stats']];
   function render() {
-    var v = DATA ? { today: viewToday, week: viewWeek, month: viewMonth, courses: viewCourses, stats: viewStats }[state.tab]() : viewEmpty();
+    var v = DATA ? { today: viewToday, week: viewWeek, month: viewMonth, courses: viewCourses, team: viewTeam, stats: viewStats }[state.tab]() : viewEmpty();
     var tabs = !DATA ? '' : '<nav class="tabs">' + TABS.map(function (t) { return '<button data-a="tab" data-v="' + t[0] + '" class="' + (state.tab === t[0] ? 'on' : '') + '">' + ICONS[t[2]] + t[1] + '</button>'; }).join('') + '</nav>';
     document.getElementById('app').innerHTML = v + tabs + (state.sheet ? sheetView() : '') + (state.edit && DATA ? editView() : '') + '<input type="file" id="file" accept=".xlsx,.xlsm" hidden>';
     if (DATA && state.tab === 'week') {
@@ -497,7 +586,8 @@
       fr.onload = function () {
         try {
           var buf = fr.result;
-          var names = XLSX.read(buf, { type: 'array', bookSheets: true }).SheetNames;
+          var meta = XLSX.read(buf, { type: 'array', bookSheets: true });
+          var names = PlanifParse.visibleSheetNames(meta); if (!names.length) names = meta.SheetNames;
           state.sheet = true; render();
           var box = document.getElementById('sheetpick');
           var def = names.indexOf(settings.sheet) >= 0 ? settings.sheet : names[0];
@@ -505,15 +595,17 @@
           document.getElementById('dogo').onclick = function () {
             var nm = document.getElementById('sheetsel').value;
             try {
-              var wb = XLSX.read(buf, { type: 'array', cellStyles: true, sheets: [nm] });
+              var wb = XLSX.read(buf, { type: 'array', cellStyles: true });
               var parsed = PlanifParse.parseWorkbook(wb, nm);
+              var team = null; try { team = PlanifParse.buildTeam(wb); if (!Object.keys(team.teachers).length && !Object.keys(team.groups).length) team = null; } catch (x) { team = null; }
               if (!parsed.courses.length) throw new Error('Aucun cours trouvé dans cet onglet.');
               parsed.importedAt = iso(new Date());
               var same = DATA && DATA.sheet === nm && DATA.days.length && parsed.days.length && DATA.days[0].date === parsed.days[0].date;
               if (!same) { ED = { status: {}, move: {}, time: {}, note: {}, adds: [] }; saveED(); }
               DATA = parsed; settings.sheet = nm; if (groups().indexOf(settings.group) < 0) settings.group = 'all';
+              TEAM = team; if (team) save('planif.team', team); else { try { localStorage.removeItem('planif.team'); } catch (x) {} }
               save('planif.data', DATA); save('planif.settings', settings); reindex(); resetNav();
-              state.sheet = false; render(); toast('Planification mise à jour (' + parsed.days.length + ' jours).');
+              state.sheet = false; render(); toast('Planification mise à jour' + (team ? ' · équipe : ' + Object.keys(team.teachers).length + ' enseignants, ' + Object.keys(team.groups).length + ' groupes' : '') + '.');
             } catch (e) { toast('Erreur : ' + e.message); }
           };
         } catch (e) { toast('Fichier illisible : ' + e.message); }
@@ -598,9 +690,17 @@
     else if (a === 'reset') {
       if (!window.confirmReset) { window.confirmReset = true; toast('Touche encore « Effacer » pour confirmer.'); setTimeout(function () { window.confirmReset = false; }, 4000); return; }
       window.confirmReset = false;
-      try { localStorage.removeItem('planif.data'); localStorage.removeItem('planif.edits'); } catch (x) {}
-      DATA = null; ED = { status: {}, move: {}, time: {}, note: {}, adds: [] }; settings.group = 'all'; save('planif.settings', settings); reindex(); resetNav(); state.sheet = false; toast('Données effacées de cet appareil.');
+      try { localStorage.removeItem('planif.data'); localStorage.removeItem('planif.edits'); localStorage.removeItem('planif.team'); } catch (x) {}
+      DATA = null; TEAM = null; ED = { status: {}, move: {}, time: {}, note: {}, adds: [] }; settings.group = 'all'; save('planif.settings', settings); reindex(); resetNav(); state.sheet = false; toast('Données effacées de cet appareil.');
     }
+    else if (a === 'tmode') { state.team.mode = v; }
+    else if (a === 'tday') { state.team.date = v === '0' ? nextBizDay(iso(now), 0) : nextBizDay(state.team.date, +v); }
+    else if (a === 'tper') { state.team.per = v; }
+    else if (a === 'tfper') { state.team.fper = v; }
+    else if (a === 'tsel') { state.team.sel[v] = !state.team.sel[v]; }
+    else if (a === 'tclear') { state.team.sel = {}; }
+    else if (a === 'tgo') { state.team.mode = 'free'; state.team.date = v; state.team.per = state.team.fper; }
+    else if (a === 'tdate' || a === 'tonly') { return; }
     else if (a === 'slot') { state.edit = { key: el.dataset.k, ghost: el.dataset.g === '1' }; state.showMove = false; }
     else if (a === 'add') { state.edit = { add: v }; }
     else if (a === 'closeedit') { state.edit = null; state.showMove = false; }
@@ -617,6 +717,8 @@
   document.addEventListener('change', function (e) {
     var el = e.target;
     if (el.id === 'file' && el.files[0]) { importFile(el.files[0]); return; }
+    if (el.dataset.a === 'tdate') { if (el.value) { state.team.date = el.value; render(); } return; }
+    if (el.dataset.a === 'tonly') { state.team.only = el.checked; render(); return; }
     if (el.dataset.a === 'groupsel') { settings.group = el.value; save('planif.settings', settings); render(); }
     else if (el.dataset.a === 'dur') { settings.durs[+el.dataset.v] = Math.max(30, Math.min(400, +el.value || 60)); save('planif.settings', settings); reindex(); render(); }
     else if (el.dataset.a === 't') { settings[el.dataset.v] = el.type === 'number' ? Math.max(30, Math.min(90, +el.value || 60)) : el.value; save('planif.settings', settings); reindex(); render(); }
