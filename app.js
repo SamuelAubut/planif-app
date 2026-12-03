@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var APP_VERSION = 'v1.5';
+  var APP_VERSION = 'v1.6';
   var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var JOURS_C = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'];
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -156,8 +156,12 @@
 
   /* Statistiques par cours */
   function courseStats(now) {
-    var st = {};
-    DATA.courses.forEach(function (c) { st[c.id] = { c: c, done: 0, todo: 0, nowH: 0, list: [], nLeft: 0, next: null, last: null }; });
+    var st = {}, evAll = {};
+    DATA.days.forEach(function (d) { ['Am', 'Pm'].forEach(function (per) { d.slots[per].forEach(function (s) { if (s.ev) evAll[s.c] = (evAll[s.c] || 0) + s.h; }); }); });
+    DATA.courses.forEach(function (c) {
+      var e = evAll[c.id] || 0;
+      st[c.id] = { c: c, done: 0, todo: 0, nowH: 0, doneE: 0, todoE: 0, nowE: 0, evalTotal: e, teachTotal: Math.max(0, c.total - e), list: [], nLeft: 0, next: null, last: null };
+    });
     EFFDAYS.forEach(function (d) {
       ['Am', 'Pm'].forEach(function (per) {
         d.slots[per].forEach(function (s) {
@@ -166,8 +170,12 @@
           o.list.push({ date: s.date, per: per, h: s.h, ev: s.ev, state: state, s: s });
           if (state === 'off') return;
           o.last = s.date;
-          if (state === 'done') o.done += s.h;
-          else { if (state === 'now') o.nowH += s.h; else o.todo += s.h; o.nLeft++; if (!o.next) o.next = s.date; }
+          if (state === 'done') { if (s.ev) o.doneE += s.h; else o.done += s.h; }
+          else {
+            if (s.ev) { if (state === 'now') o.nowE += s.h; else o.todoE += s.h; }
+            else { if (state === 'now') o.nowH += s.h; else o.todo += s.h; }
+            o.nLeft++; if (!o.next) o.next = s.date;
+          }
         });
       });
     });
@@ -246,7 +254,8 @@
     return '<div class="top"><div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div>' +
       '<button class="icon-btn" data-a="settings" aria-label="Réglages">' + ICONS.gear + '</button></div>';
   }
-  function remainingOf(o) { return Math.max(0, o.c.total - o.done); }
+  function remainingOf(o) { return Math.max(0, o.teachTotal - o.done); }
+  function evalLeftOf(o) { return Math.max(0, o.evalTotal - o.doneE); }
 
   /* ---------- Écrans ---------- */
   function nextEval(fromISO) {
@@ -265,11 +274,14 @@
     var lastDay = EFFDAYS[EFFDAYS.length - 1].date;
     var daysLeft = Math.max(0, Math.round((parse(lastDay) - parse(t)) / 864e5));
     var teachLeft = EFFDAYS.filter(function (x) { return x.date >= t && hasCounted(x); }).length;
-    var remH = 0, unplaced = 0;
-    DATA.courses.filter(visible).forEach(function (c) { var o = st[c.id]; remH += remainingOf(o); unplaced += Math.max(0, remainingOf(o) - o.todo - o.nowH); });
+    var remH = 0, remE = 0, unplaced = 0;
+    DATA.courses.filter(visible).forEach(function (c) {
+      var o = st[c.id]; remH += remainingOf(o); remE += evalLeftOf(o);
+      unplaced += Math.max(0, remainingOf(o) - o.todo - o.nowH) + Math.max(0, evalLeftOf(o) - o.todoE - o.nowE);
+    });
     var h = top(cap(longDate(now)), 'Semaine ' + wk + ' de la session' + (settings.group !== 'all' ? ' · ' + settings.group : ''));
     h += filterBar();
-    h += '<div class="kpis"><div class="kpi"><b>' + fmtNum(remH) + '</b><span>heures à donner</span></div>' +
+    h += '<div class="kpis"><div class="kpi"><b>' + fmtNum(remH) + '</b><span>h de cours à donner</span>' + (remE > 0 ? '<span class="sub2">+ ' + fmtNum(remE) + ' h d’éval.</span>' : '') + '</div>' +
       '<div class="kpi"><b>' + teachLeft + '</b><span>' + plural(teachLeft, 'jour de cours', 'jours de cours') + '</span></div>' +
       '<div class="kpi"><b>' + daysLeft + '</b><span>jours avant la fin</span></div></div>';
     if (unplaced > 0.05) h += '<div class="banner warn" data-a="tab" data-v="courses">⚠ ' + fmtH(unplaced) + ' à replacer : séances annulées ou déplacées sans nouvelle date. <u>Voir les cours</u></div>';
@@ -349,17 +361,21 @@
     function rank(o) { var left = remainingOf(o); return left <= 0 ? 2 : (o.done > 0 || o.nowH > 0 ? 0 : 1); }
     arr.sort(function (a, b) { return rank(a) - rank(b) || (a.next || 'z').localeCompare(b.next || 'z'); });
     var tot = 0, done = 0;
+    var totT = 0, doneT = 0, totE = 0, doneE = 0;
     arr.forEach(function (o) {
-      var c = o.c, left = remainingOf(o), total = c.total, pct = total ? Math.min(100, Math.round(o.done / total * 100)) : 0;
-      tot += total; done += o.done;
-      var planned = o.todo + o.nowH, gap = Math.round((planned - left) * 10) / 10;
-      var gapTxt = gap === 0 ? '<b class="badge-ok">OK</b>planifié = restant' : gap < 0 ? '<b class="badge-warn">' + fmtH(-gap) + '</b>à replacer' : '<b class="badge-warn">+' + fmtH(gap) + '</b>planifiées en trop';
+      var c = o.c, left = remainingOf(o), evLeft = evalLeftOf(o), total = o.teachTotal, pct = total ? Math.min(100, Math.round(o.done / total * 100)) : 0;
+      totT += total; doneT += o.done; totE += o.evalTotal; doneE += o.doneE;
+      var gap = Math.round(((o.todo + o.nowH) - left) * 10) / 10, gapE = Math.round(((o.todoE + o.nowE) - evLeft) * 10) / 10;
+      var gapTxt = gap === 0 ? '<b class="badge-ok">OK</b>cours planifiés = restants' : gap < 0 ? '<b class="badge-warn">' + fmtH(-gap) + '</b>de cours à replacer' : '<b class="badge-warn">+' + fmtH(gap) + '</b>de cours en trop';
+      var finished = left <= 0 && evLeft <= 0;
       h += '<div class="card course" style="--c:' + c.color + '" data-a="open" data-v="' + c.id + '">' +
         '<div class="head"><div><div class="name">' + esc(c.name) + '</div><div class="meta"><span class="chip">' + esc(c.groupShort) + '</span> ' + esc(c.ministry) + ' · module ' + esc(c.module) + '</div></div>' +
-        '<div class="big">' + (left <= 0 ? '<b style="color:var(--ok)">✓</b><span>terminé</span>' : '<b>' + fmtNum(left) + '</b><span>h restantes</span>') + '</div></div>' +
+        '<div class="big">' + (finished ? '<b style="color:var(--ok)">✓</b><span>terminé</span>' : left <= 0 ? '<b style="color:var(--ok)">✓</b><span>cours donnés</span>' : '<b>' + fmtNum(left) + '</b><span>h de cours restantes</span>') + '</div></div>' +
         '<div class="prog"><div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
-        '<div class="stats"><div><b>' + fmtH(o.done) + '</b>données (' + pct + ' %)</div><div><b>' + fmtH(total) + '</b>au total' + (c.evalH ? ' (dont ' + fmtNum(c.evalH) + ' h éval.)' : '') + '</div>' +
+        '<div class="stats"><div><b>' + fmtH(o.done) + '</b>données (' + pct + ' %)</div><div><b>' + fmtH(total) + '</b>de cours (hors éval.)</div>' +
         '<div><b>' + (o.next ? cap(shortDate(o.next)) : '—') + '</b>prochaine séance</div></div>' +
+        (o.evalTotal ? '<div class="evbox"><div><b>Évaluations</b> : ' + fmtH(o.doneE) + ' faites sur ' + fmtH(o.evalTotal) + (evLeft > 0 ? ' · <b>' + fmtH(evLeft) + ' restantes</b>' : ' · <span class="badge-ok">terminées</span>') + '</div>' +
+          (gapE !== 0 ? '<div class="badge-warn" style="font-size:12px;margin-top:2px">' + (gapE < 0 ? fmtH(-gapE) + ' d’évaluation à replacer' : '+' + fmtH(gapE) + ' d’évaluation en trop') + '</div>' : '') + '</div>' : '') +
         '<div class="stats" style="margin-top:6px"><div><b>' + o.nLeft + '</b>' + plural(o.nLeft, 'séance restante', 'séances restantes') + '</div>' +
         '<div><b>' + (o.last ? cap(shortDate(o.last)) : '—') + '</b>dernière séance</div><div>' + gapTxt + '</div></div>';
       if (state.open === c.id) {
@@ -374,7 +390,8 @@
       h += '</div>';
     });
     var cell = function (v, l) { return '<div><b style="color:var(--ink);font-size:15px;display:block">' + v + '</b>' + l + '</div>'; };
-    h += '<div class="card"><h2>Ensemble</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:var(--muted)">' + cell(fmtH(done), 'données') + cell(fmtH(Math.max(0, tot - done)), 'restantes') + cell(fmtH(tot), 'au total') + '</div></div>';
+    h += '<div class="card"><h2>Ensemble — cours</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:var(--muted)">' + cell(fmtH(doneT), 'données') + cell(fmtH(Math.max(0, totT - doneT)), 'restantes') + cell(fmtH(totT), 'au total') + '</div>' +
+      '<h2 style="margin-top:12px">Ensemble — évaluations</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:var(--muted)">' + cell(fmtH(doneE), 'faites') + cell(fmtH(Math.max(0, totE - doneE)), 'restantes') + cell(fmtH(totE), 'au total') + '</div></div>';
     return h;
   }
 
