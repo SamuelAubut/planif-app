@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var APP_VERSION = 'v1.7';
+  var APP_VERSION = 'v1.8';
   var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var JOURS_C = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'];
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -15,6 +15,7 @@
     course: '<svg viewBox="0 0 24 24"><path d="M4 5h11a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3z"/><path d="M8 9h6M8 13h6"/></svg>',
     stats: '<svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>',
     team: '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><circle cx="17.5" cy="9" r="2.5"/><path d="M17 14.5c2.4.2 4 1.9 4 4.5"/></svg>',
+    search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>',
     gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>'
   };
 
@@ -27,7 +28,8 @@
   var DATA = load('planif.data', null) || window.DEFAULT_DATA || null;
   var TEAM = load('planif.team', null);
   // Modifications de l'utilisateur : annulations, déplacements, ajouts, notes, heures
-  var ED = Object.assign({ status: {}, move: {}, time: {}, note: {}, adds: [] }, load('planif.edits', {}));
+  function newED() { return { status: {}, move: {}, time: {}, note: {}, cnote: {}, adds: [] }; }
+  var ED = Object.assign(newED(), load('planif.edits', {}));
   function saveED() { save('planif.edits', ED); }
 
   var qs = new URLSearchParams(location.search);
@@ -183,7 +185,7 @@
   }
 
   /* ---------- État ---------- */
-  var state = { team: null, tab: 'today', weekStart: null, month: null, sel: null, open: null, sheet: false, edit: null, showMove: false };
+  var state = { team: null, tab: 'today', weekStart: null, month: null, sel: null, open: null, sheet: false, edit: null, showMove: false, search: null };
   var now = nowDate();
   function resetNav() {
     var t = iso(now);
@@ -191,7 +193,7 @@
     state.month = t.slice(0, 7);
     state.sel = t;
     var old = state.team || {};
-    state.team = { mode: old.mode || 'free', date: nextBizDay(t, 0), per: old.per || 'day', only: !!old.only, sel: old.sel || {}, fper: old.fper || 'Am', grp: old.grp || '' };
+    state.team = { mode: old.mode || 'free', date: nextBizDay(t, 0), per: old.per || 'day', only: !!old.only, sel: old.sel || {}, fper: old.fper || 'Am', grp: old.grp || '', hsel: old.hsel || '', hws: old.hws || state.weekStart };
   }
   function nextBizDay(dateISO, dir) {
     var d = parse(dateISO); if (dir) d = addDays(d, dir);
@@ -252,8 +254,9 @@
   }
   function top(title, sub) {
     return '<div class="top"><div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div>' +
-      '<button class="icon-btn" data-a="settings" aria-label="Réglages">' + ICONS.gear + '</button></div>';
+      '<div class="tbtns"><button class="icon-btn" data-a="search" aria-label="Rechercher">' + ICONS.search + '</button><button class="icon-btn" data-a="settings" aria-label="Réglages">' + ICONS.gear + '</button></div></div>';
   }
+  function cnKey(c) { return c.groupShort + '|' + c.name; }
   function remainingOf(o) { return Math.max(0, o.teachTotal - o.done); }
   function evalLeftOf(o) { return Math.max(0, o.evalTotal - o.doneE); }
 
@@ -285,6 +288,8 @@
       '<div class="kpi"><b>' + teachLeft + '</b><span>' + plural(teachLeft, 'jour de cours', 'jours de cours') + '</span></div>' +
       '<div class="kpi"><b>' + daysLeft + '</b><span>jours avant la fin</span></div></div>';
     if (unplaced > 0.05) h += '<div class="banner warn" data-a="tab" data-v="courses">⚠ ' + fmtH(unplaced) + ' à replacer : séances annulées ou déplacées sans nouvelle date. <u>Voir les cours</u></div>';
+    var nEd = editCount(), lb = settings.lastBackup;
+    if (nEd >= 3 && (!lb || (parse(iso(now)) - parse(lb)) / 864e5 > 14)) h += '<div class="banner warn" data-a="bkexp">💾 ' + nEd + ' modifications seulement sur cet appareil. <u>Sauvegarder</u></div>';
     h += '<div class="section-title">Aujourd’hui</div>' + dayBlock(t, now);
     var nx = nextTeachingDays(t, 4);
     if (nx.length) {
@@ -372,6 +377,7 @@
         '<div class="head"><div><div class="name">' + esc(c.name) + '</div><div class="meta"><span class="chip">' + esc(c.groupShort) + '</span> ' + esc(c.ministry) + ' · module ' + esc(c.module) + '</div></div>' +
         '<div class="big">' + (finished ? '<b style="color:var(--ok)">✓</b><span>terminé</span>' : left <= 0 ? '<b style="color:var(--ok)">✓</b><span>cours donnés</span>' : '<b>' + fmtNum(left) + '</b><span>h de cours restantes</span>') + '</div></div>' +
         '<div class="prog"><div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
+        (ED.cnote[cnKey(c)] && state.open !== c.id ? '<div class="snote">📝 ' + esc(ED.cnote[cnKey(c)]) + '</div>' : '') +
         '<div class="stats"><div><b>' + fmtH(o.done) + '</b>données (' + pct + ' %)</div><div><b>' + fmtH(total) + '</b>de cours (hors éval.)</div>' +
         '<div><b>' + (o.next ? cap(shortDate(o.next)) : '—') + '</b>prochaine séance</div></div>' +
         (o.evalTotal ? '<div class="evbox"><div><b>Évaluations</b> : ' + fmtH(o.doneE) + ' faites sur ' + fmtH(o.evalTotal) + (evLeft > 0 ? ' · <b>' + fmtH(evLeft) + ' restantes</b>' : ' · <span class="badge-ok">terminées</span>') + '</div>' +
@@ -379,6 +385,7 @@
         '<div class="stats" style="margin-top:6px"><div><b>' + o.nLeft + '</b>' + plural(o.nLeft, 'séance restante', 'séances restantes') + '</div>' +
         '<div><b>' + (o.last ? cap(shortDate(o.last)) : '—') + '</b>dernière séance</div><div>' + gapTxt + '</div></div>';
       if (state.open === c.id) {
+        h += '<div data-a="stop" class="cnote"><label>Note du cours</label><textarea data-cn="' + esc(cnKey(c)) + '" rows="3" placeholder="Idées, matériel à commander, points à reprendre avec le groupe…">' + esc(ED.cnote[cnKey(c)] || '') + '</textarea></div>';
         h += '<div class="sessions">';
         var nxDone = false;
         o.list.forEach(function (s) {
@@ -472,7 +479,7 @@
     var cls = freeN === pers.length ? 'free' : freeN === 0 ? 'busy' : 'part';
     var free = pers.filter(function (p) { return !busyList(kind, name, date, p).length; });
     var txt = cls === 'free' ? 'Libre' : cls === 'busy' ? 'Occupé' : 'Libre ' + (free[0] === 'Am' ? 'le matin' : 'l’après-midi');
-    return { cls: cls, name: name, html: '<div class="prow ' + cls + '"><div class="pmain"><div class="pname">' + esc(name) + (kind === 't' && DATA && name === DATA.teacher ? ' <span class="chip">toi</span>' : '') + '</div>' + lines + '</div><span class="pstat ' + cls + '">' + txt + '</span></div>' };
+    return { cls: cls, name: name, html: '<div class="prow ' + cls + '" data-a="hgo" data-k="' + esc(kind + ':' + name) + '" data-d="' + date + '" style="cursor:pointer"><div class="pmain"><div class="pname">' + esc(name) + (kind === 't' && DATA && name === DATA.teacher ? ' <span class="chip">toi</span>' : '') + '</div>' + lines + '</div><span class="pstat ' + cls + '">' + txt + '</span></div>' };
   }
 
   /* ---------- Équipe : heures restantes de tous les cours d'un groupe ---------- */
@@ -539,10 +546,37 @@
     return h;
   }
 
+  /* ---------- Équipe : horaire de la semaine d'un enseignant ou d'un groupe ---------- */
+  function horaireView(tn, gn) {
+    var T = state.team;
+    if (!T.hsel) T.hsel = DATA && DATA.teacher ? 't:' + DATA.teacher : (tn[0] ? 't:' + tn[0] : '');
+    var kind = T.hsel.charAt(0), name = T.hsel.slice(2), ws = parse(T.hws), we = addDays(ws, 4), t = iso(now);
+    var opt = function (k, n) { var v = k + ':' + n; return '<option value="' + esc(v) + '"' + (v === T.hsel ? ' selected' : '') + '>' + esc(n) + (k === 't' && DATA && n === DATA.teacher ? ' (toi)' : '') + '</option>'; };
+    var gl = gn.filter(function (n) { return groupActive(n, T.hws) || n === name; });
+    var h = '<div class="row" style="border:0;padding:4px 0 8px"><label>Voir l’horaire de</label><select data-a="hsel"><optgroup label="Enseignants">' + tn.map(function (n) { return opt('t', n); }).join('') + '</optgroup><optgroup label="Groupes">' + gl.map(function (n) { return opt('g', n); }).join('') + '</optgroup></select></div>';
+    var tot = 0, rowsH = '', cal = calSet();
+    for (var i = 0; i < 5; i++) {
+      var ds = iso(addDays(ws, i)), dd = parse(ds), d = EFF[ds], rows = '', any = false;
+      ['Am', 'Pm'].forEach(function (per) {
+        var b = busyList(kind, name, ds, per);
+        b.forEach(function (x) { any = true; tot += x[1]; rows += '<div class="r"><em>' + (per === 'Am' ? 'AM' : 'PM') + '</em><span style="flex:1">' + esc(x[0]) + '</span><b>' + fmtH(x[1]) + '</b></div>'; });
+      });
+      var off = d && d.kind && !any, outCal = cal && !cal[ds];
+      if (!any) rows = '<div class="empty">' + (outCal ? 'Hors calendrier' : d && d.kind ? esc(d.note || KIND_LABEL[d.kind]) : 'Libre toute la journée') + '</div>';
+      else {
+        var amFree = !busyList(kind, name, ds, 'Am').length, pmFree = !busyList(kind, name, ds, 'Pm').length;
+        if (amFree || pmFree) rows += '<div class="empty">Libre ' + (amFree ? 'le matin' : 'l’après-midi') + '</div>';
+      }
+      rowsH += '<div class="day' + (ds === t ? ' today' : '') + (off ? ' off ' + d.kind : '') + '"><div class="dn"><span>' + JOURS[dd.getDay()].slice(0, 3) + '</span><b>' + dd.getDate() + '</b></div><div class="rows">' + rows + '</div></div>';
+    }
+    h += '<div class="nav"><button data-a="hwk" data-v="-1">‹</button><div class="mid">' + ws.getDate() + ' ' + MOIS_C[ws.getMonth()] + ' – ' + we.getDate() + ' ' + MOIS_C[we.getMonth()] + '<small>' + fmtH(tot) + ' cette semaine</small></div><button data-a="hwk" data-v="0">Auj.</button><button data-a="hwk" data-v="1">›</button></div>';
+    return h + rowsH;
+  }
+
   function viewTeam() {
     var T = state.team, h = top('Équipe', 'Qui est libre, et quand');
     if (!TEAM) return h + '<div class="card"><h2>Horaires de l’équipe</h2><p style="margin:0 0 12px">Les horaires des autres enseignants et des groupes ne sont pas encore chargés. Réimporte ton fichier Excel : ils sont lus dans le même fichier, sur cet appareil seulement.</p><button class="btn" data-a="pick">Importer mon fichier Excel</button></div>';
-    h += '<div class="seg" style="margin:4px 0 8px"><button data-a="tmode" data-v="free" class="' + (T.mode === 'free' ? 'on' : '') + '">Qui est libre ?</button><button data-a="tmode" data-v="find" class="' + (T.mode === 'find' ? 'on' : '') + '">Date commune</button><button data-a="tmode" data-v="groups" class="' + (T.mode === 'groups' ? 'on' : '') + '">Groupes</button></div>';
+    h += '<div class="seg seg4" style="margin:4px 0 8px"><button data-a="tmode" data-v="free" class="' + (T.mode === 'free' ? 'on' : '') + '">Libre ?</button><button data-a="tmode" data-v="find" class="' + (T.mode === 'find' ? 'on' : '') + '">Date commune</button><button data-a="tmode" data-v="groups" class="' + (T.mode === 'groups' ? 'on' : '') + '">Groupes</button><button data-a="tmode" data-v="horaire" class="' + (T.mode === 'horaire' ? 'on' : '') + '">Horaire</button></div>';
     var tn = Object.keys(TEAM.teachers).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
     var gn = Object.keys(TEAM.groups).sort();
     if (T.mode === 'free') {
@@ -561,6 +595,8 @@
       });
     } else if (T.mode === 'groups') {
       h += groupsView();
+    } else if (T.mode === 'horaire') {
+      h += horaireView(tn, gn);
     } else {
       var chips = function (kind, arr) { return arr.map(function (n) { var k = kind + ':' + n; return '<button class="pick' + (T.sel[k] ? ' on' : '') + '" data-a="tsel" data-v="' + esc(k) + '">' + esc(n) + '</button>'; }).join(''); };
       h += '<div class="card"><h2>Qui doit être libre ?</h2><div class="picks">' + chips('t', tn) + '</div><div class="section-title" style="margin:10px 0 6px">Groupes</div><div class="picks">' + chips('g', gn.filter(function (n) { return groupActive(n, iso(now)); })) + '</div><div style="margin-top:8px"><button class="mini" data-a="tclear">Tout désélectionner</button></div></div>';
@@ -588,6 +624,66 @@
       '<div class="card"><h2>Pour commencer</h2><p style="margin:0 0 12px">Importe ton fichier de planification Excel (.xlsx), puis choisis ton onglet. Tes données restent sur cet appareil : elles ne sont envoyées nulle part.</p><button class="btn" data-a="pick">Importer mon fichier Excel</button></div>';
   }
 
+  /* ---------- Recherche ---------- */
+  function norm(x) { return String(x || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function snippet(txt, q) {
+    txt = String(txt).replace(/\s+/g, ' ');
+    var i = norm(txt).indexOf(q); if (i < 0) i = 0;
+    var a = Math.max(0, i - 25), b = Math.min(txt.length, i + q.length + 45);
+    return (a > 0 ? '…' : '') + txt.slice(a, b) + (b < txt.length ? '…' : '');
+  }
+  function searchResults(raw) {
+    var q = norm(raw.trim());
+    if (q.length < 2) return '<div class="note" style="padding:10px 2px">Tape au moins 2 lettres : cours, groupe, enseignant, note ou texte du calendrier.</div>';
+    var out = [], sec = {};
+    function add(cat, title, sub, attrs) { (sec[cat] = sec[cat] || []).push('<div class="list-row sres" ' + attrs + '><div><b>' + esc(title) + '</b><small>' + esc(sub) + '</small></div></div>'); }
+    DATA.courses.forEach(function (c) {
+      var hay = norm([c.name, c.group, c.groupShort, c.teacher, c.module, c.ministry].join(' '));
+      if (hay.indexOf(q) >= 0) add('Cours', c.name + ' · ' + c.groupShort, (c.teacher || '') + (c.module ? ' · module ' + c.module : ''), 'data-a="sgo" data-t="course" data-v="' + c.id + '"');
+      var cn = ED.cnote[cnKey(c)];
+      if (cn && norm(cn).indexOf(q) >= 0) add('Notes', 'Note du cours · ' + c.name + ' (' + c.groupShort + ')', snippet(cn, q), 'data-a="sgo" data-t="course" data-v="' + c.id + '"');
+    });
+    Object.keys(ED.note).forEach(function (k) {
+      var n = ED.note[k]; if (norm(n).indexOf(q) < 0) return;
+      var sl = findSlot(k, false), c = sl && courseById[sl.c]; if (!sl || !c) return;
+      add('Notes', cap(shortDate(sl.date)) + ' · ' + c.name + ' (' + c.groupShort + ')', snippet(n, q), 'data-a="sgo" data-t="slot" data-v="' + esc(k) + '"');
+    });
+    EFFDAYS.forEach(function (d) {
+      [['', d.note], ['Matin', d.notes.Am], ['Après-midi', d.notes.Pm]].forEach(function (x) {
+        if (x[1] && norm(x[1]).indexOf(q) >= 0) add('Calendrier', cap(shortDate(d.date)) + (x[0] ? ' · ' + x[0] : ''), snippet(x[1], q), 'data-a="sgo" data-t="day" data-v="' + d.date + '"');
+      });
+      if (d.kind && norm(KIND_LABEL[d.kind]).indexOf(q) >= 0 && !(d.note && norm(d.note).indexOf(q) >= 0)) add('Calendrier', cap(shortDate(d.date)), KIND_LABEL[d.kind] + (d.note ? ' · ' + d.note : ''), 'data-a="sgo" data-t="day" data-v="' + d.date + '"');
+    });
+    if (TEAM) {
+      Object.keys(TEAM.teachers).forEach(function (n) { if (norm(n).indexOf(q) >= 0) add('Équipe', n, 'Enseignant · voir son horaire', 'data-a="sgo" data-t="team" data-v="' + esc('t:' + n) + '"'); });
+      Object.keys(TEAM.groups).forEach(function (n) { if (norm(n).indexOf(q) >= 0) add('Équipe', n, 'Groupe · voir son horaire', 'data-a="sgo" data-t="team" data-v="' + esc('g:' + n) + '"'); });
+      Object.keys(TEAM.gcourses || {}).forEach(function (g) {
+        TEAM.gcourses[g].forEach(function (gc) {
+          if (norm(gc.n + ' ' + gc.t).indexOf(q) >= 0 && !DATA.courses.some(function (c) { return c.group.replace(/\s+/g, '') === g && c.name === gc.n; }) && (sec['Équipe'] || []).length < 25)
+            add('Équipe', gc.n + ' · ' + g, (gc.t || 'Enseignant non indiqué') + ' · voir le groupe', 'data-a="sgo" data-t="grp" data-v="' + esc(g) + '"');
+        });
+      });
+    }
+    ['Cours', 'Notes', 'Calendrier', 'Équipe'].forEach(function (cat) {
+      if (!sec[cat]) return;
+      out.push('<div class="section-title" style="margin-top:12px">' + cat + ' · ' + sec[cat].length + '</div>' + sec[cat].slice(0, 12).join(''));
+    });
+    return out.length ? out.join('') : '<div class="note" style="padding:10px 2px">Aucun résultat pour « ' + esc(raw.trim()) + ' ».</div>';
+  }
+  function searchView() {
+    return '<div class="sheet-bg" data-a="closesearch"><div class="sheet tall" data-a="stop"><div class="srow"><input id="sq" type="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Rechercher…" value="' + esc(state.search.q) + '"><button class="btn alt" data-a="closesearch">Fermer</button></div><div id="sres">' + searchResults(state.search.q) + '</div></div></div>';
+  }
+  function searchGo(t, v) {
+    state.search = null;
+    if (t === 'course') { settings.group = 'all'; save('planif.settings', settings); state.tab = 'courses'; state.open = v; }
+    else if (t === 'slot') { state.edit = { key: v, ghost: false }; state.showMove = false; }
+    else if (t === 'day') { state.tab = 'month'; state.month = v.slice(0, 7); state.sel = v; }
+    else if (t === 'team') { state.tab = 'team'; state.team.mode = 'horaire'; state.team.hsel = v; state.team.hws = state.weekStart; }
+    else if (t === 'grp') { state.tab = 'team'; state.team.mode = 'groups'; state.team.grp = v; }
+    render();
+    if (t === 'course') setTimeout(function () { var el = document.querySelector('.course[data-v="' + v + '"]'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); }, 30);
+  }
+
   /* ---------- Feuilles (réglages, séance, ajout) ---------- */
   function sheetView() {
     var gs = groups();
@@ -600,6 +696,11 @@
     h += '<div class="row"><label>Mettre à jour la planification<small>Choisis le nouveau fichier Excel (.xlsx). Tes annulations, déplacements et notes sont conservés.</small></label><button class="btn" data-a="pick">Importer</button></div>';
     h += '<div id="sheetpick"></div>';
     if (DATA) h += '<div class="note" style="padding:6px 0">' + (TEAM ? 'Équipe : ' + Object.keys(TEAM.teachers).length + ' enseignants et ' + Object.keys(TEAM.groups).length + ' groupes chargés (sur cet appareil seulement).' : 'Horaires de l’équipe non chargés : réimporte ton fichier.') + '</div>';
+    if (DATA) {
+      var nm = Object.keys(ED.status).length + Object.keys(ED.note).length + Object.keys(ED.cnote).length + Object.keys(ED.time).length + ED.adds.length;
+      h += '<div class="row"><label>Sauvegarder mes modifications<small>' + nm + ' modification' + (nm > 1 ? 's' : '') + ' (annulations, déplacements, ajouts, notes, heures).' + (settings.lastBackup ? ' Dernière sauvegarde : ' + esc(settings.lastBackup) + '.' : ' Jamais sauvegardées.') + '</small></label><button class="btn alt" data-a="bkexp">Sauvegarder</button></div>';
+      h += '<div class="row"><label>Restaurer une sauvegarde<small>Importe d’abord ton Excel, puis choisis le fichier .json</small></label><button class="btn alt" data-a="bkpick">Restaurer</button></div>';
+    }
     if (DATA) h += '<div class="row"><label>Ajouter à mon calendrier<small>Fichier .ics des séances à venir (groupe affiché)</small></label><button class="btn alt" data-a="ics">Exporter</button></div>';
     if (DATA) h += '<div class="row"><label>Effacer mes données<small>Retire la planification, les notes et les modifications de cet appareil</small></label><button class="btn danger" data-a="reset">Effacer</button></div>';
     h += '<div class="row"><label>Mettre à jour l’application<small>Recharge la dernière version (tes données sont conservées)</small></label><button class="btn alt" data-a="upd">Mettre à jour</button></div>';
@@ -622,6 +723,7 @@
       var c = courseById[s.c];
       h += '<h3>' + esc(c.name) + '</h3><div class="note" style="margin-bottom:6px">' + esc(c.groupShort) + ' · ' + cap(longDate(parse(s.date))) + ' · ' + (s.per === 'Am' ? 'matin' : 'après-midi') + ' · ' + fmtH(s.h) + (s.ev ? ' · ' + EV_LABEL[s.ev] : '') + '</div>';
       h += '<div style="margin:6px 0">' + slotChips(s) + '</div>';
+      if (ED.cnote[cnKey(c)]) h += '<div class="cnote-ro">📝 Note du cours : ' + esc(ED.cnote[cnKey(c)]) + '</div>';
       if (e.ghost) {
         h += '<div class="note">Cette séance a été déplacée.</div><div class="row"><button class="btn" data-a="restore">Remettre à la date d’origine</button></div>';
       } else {
@@ -646,8 +748,9 @@
   function render() {
     var v = DATA ? { today: viewToday, week: viewWeek, month: viewMonth, courses: viewCourses, team: viewTeam, stats: viewStats }[state.tab]() : viewEmpty();
     var tabs = !DATA ? '' : '<nav class="tabs">' + TABS.map(function (t) { return '<button data-a="tab" data-v="' + t[0] + '" class="' + (state.tab === t[0] ? 'on' : '') + '">' + ICONS[t[2]] + t[1] + '</button>'; }).join('') + '</nav>';
-    document.getElementById('app').innerHTML = v + tabs + (state.sheet ? sheetView() : '') + (state.edit && DATA ? editView() : '') + '<input type="file" id="file" accept=".xlsx,.xlsm" hidden>';
-    document.getElementById('app').classList.toggle('locked', !!(state.sheet || (state.edit && DATA)));
+    document.getElementById('app').innerHTML = v + tabs + (state.sheet ? sheetView() : '') + (state.edit && DATA ? editView() : '') + (state.search && DATA ? searchView() : '') + '<input type="file" id="file" accept=".xlsx,.xlsm" hidden><input type="file" id="bkfile" accept=".json,application/json" hidden>';
+    document.getElementById('app').classList.toggle('locked', !!(state.sheet || (state.edit && DATA) || (state.search && DATA)));
+    if (state.search && DATA && state.search.focus) { state.search.focus = false; var q = document.getElementById('sq'); if (q) q.focus(); }
     if (DATA && state.tab === 'week') {
       var tot = 0, ws = parse(state.weekStart);
       for (var i = 0; i < 5; i++) { var d = EFF[iso(addDays(ws, i))]; ['Am', 'Pm'].forEach(function (p) { cslots(d, p).forEach(function (s) { tot += s.h; }); }); }
@@ -688,7 +791,7 @@
               if (!parsed.courses.length) throw new Error('Aucun cours trouvé dans cet onglet.');
               parsed.importedAt = iso(new Date());
               var same = DATA && DATA.sheet === nm && DATA.days.length && parsed.days.length && DATA.days[0].date === parsed.days[0].date;
-              if (!same) { ED = { status: {}, move: {}, time: {}, note: {}, adds: [] }; saveED(); }
+              if (!same) { ED = newED(); saveED(); }
               DATA = parsed; settings.sheet = nm; if (groups().indexOf(settings.group) < 0) settings.group = 'all';
               TEAM = team; if (team) save('planif.team', team); else { try { localStorage.removeItem('planif.team'); } catch (x) {} }
               save('planif.data', DATA); save('planif.settings', settings); reindex(); resetNav();
@@ -699,6 +802,38 @@
       };
       fr.readAsArrayBuffer(file);
     });
+  }
+
+  /* ---------- Sauvegarde / restauration des modifications ---------- */
+  function editCount() { return Object.keys(ED.status).length + Object.keys(ED.note).length + Object.keys(ED.cnote).length + Object.keys(ED.time).length + ED.adds.length; }
+  function exportBackup() {
+    if (!DATA) return;
+    var bk = { app: 'planif-app', version: APP_VERSION, savedAt: new Date().toISOString(), sheet: DATA.sheet || settings.sheet, firstDate: DATA.days.length ? DATA.days[0].date : '', edits: ED, settings: { group: settings.group, amEnd: settings.amEnd, pmStart: settings.pmStart, durs: settings.durs } };
+    var name = 'mon-horaire-sauvegarde-' + iso(new Date()) + '.json', text = JSON.stringify(bk, null, 1);
+    function mark() { settings.lastBackup = iso(new Date()); save('planif.settings', settings); toast('Sauvegarde créée (' + editCount() + ' modification' + (editCount() > 1 ? 's' : '') + ').'); render(); }
+    var file = null; try { file = new File([text], name, { type: 'application/json' }); } catch (x) {}
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: 'Sauvegarde Mon horaire' }).then(mark, function (err) { if (err && err.name !== 'AbortError') toast('Partage impossible : ' + err.message); });
+      return;
+    }
+    var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; document.body.appendChild(a); a.click(); a.remove(); mark();
+  }
+  function importBackup(file) {
+    var fr = new FileReader();
+    fr.onload = function () {
+      try {
+        var bk = JSON.parse(fr.result);
+        if (!bk || bk.app !== 'planif-app' || !bk.edits) throw new Error('ce fichier n’est pas une sauvegarde de Mon horaire.');
+        if (!DATA) throw new Error('importe d’abord ton fichier Excel.');
+        if ((bk.sheet && bk.sheet !== (DATA.sheet || settings.sheet)) || (bk.firstDate && DATA.days.length && bk.firstDate !== DATA.days[0].date)) throw new Error('cette sauvegarde vient d’une autre planification (onglet « ' + bk.sheet + ' »).');
+        var e = Object.assign(newED(), bk.edits), n = Object.keys(e.status).length + Object.keys(e.note).length + Object.keys(e.cnote).length + Object.keys(e.time).length + e.adds.length;
+        if (!window.confirm('Remplacer tes modifications actuelles (' + editCount() + ') par celles de la sauvegarde du ' + String(bk.savedAt || '').slice(0, 10) + ' (' + n + ') ?')) return;
+        ED = e; saveED();
+        if (bk.settings) { ['amEnd', 'pmStart'].forEach(function (k) { if (bk.settings[k]) settings[k] = bk.settings[k]; }); if (bk.settings.durs && bk.settings.durs.length === 4) settings.durs = bk.settings.durs.map(Number); if (bk.settings.group === 'all' || groups().indexOf(bk.settings.group) >= 0) settings.group = bk.settings.group; save('planif.settings', settings); }
+        reindex(); render(); toast('Sauvegarde restaurée (' + n + ' modification' + (n > 1 ? 's' : '') + ').');
+      } catch (x) { toast('Restauration impossible : ' + x.message); }
+    };
+    fr.readAsText(file);
   }
   function exportICS() {
     var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mon horaire//FR', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Mes cours'];
@@ -771,6 +906,13 @@
     else if (a === 'sel') { state.sel = v; }
     else if (a === 'open') { state.open = state.open === v ? null : v; }
     else if (a === 'settings') { state.sheet = true; }
+    else if (a === 'search') { state.search = { q: '', focus: true }; }
+    else if (a === 'closesearch') { state.search = null; }
+    else if (a === 'sgo') { return searchGo(el.dataset.t, v); }
+    else if (a === 'bkexp') { exportBackup(); return; }
+    else if (a === 'bkpick') { document.getElementById('bkfile').click(); return; }
+    else if (a === 'hgo') { var T0 = state.team; T0.mode = 'horaire'; T0.hsel = el.dataset.k; T0.hws = iso(mondayOf(parse(el.dataset.d))); }
+    else if (a === 'hwk') { var T1 = state.team; T1.hws = v === '0' ? iso(mondayOf(now)) : iso(addDays(parse(T1.hws), 7 * +v)); }
     else if (a === 'closesheet') { state.sheet = false; }
     else if (a === 'pick') { document.getElementById('file').click(); return; }
     else if (a === 'ics') { exportICS(); return; }
@@ -778,7 +920,7 @@
       if (!window.confirmReset) { window.confirmReset = true; toast('Touche encore « Effacer » pour confirmer.'); setTimeout(function () { window.confirmReset = false; }, 4000); return; }
       window.confirmReset = false;
       try { localStorage.removeItem('planif.data'); localStorage.removeItem('planif.edits'); localStorage.removeItem('planif.team'); } catch (x) {}
-      DATA = null; TEAM = null; ED = { status: {}, move: {}, time: {}, note: {}, adds: [] }; settings.group = 'all'; save('planif.settings', settings); reindex(); resetNav(); state.sheet = false; toast('Données effacées de cet appareil.');
+      DATA = null; TEAM = null; ED = newED(); settings.group = 'all'; save('planif.settings', settings); reindex(); resetNav(); state.sheet = false; toast('Données effacées de cet appareil.');
     }
     else if (a === 'tmode') { state.team.mode = v; }
     else if (a === 'tday') { state.team.date = v === '0' ? nextBizDay(iso(now), 0) : nextBizDay(state.team.date, +v); }
@@ -813,6 +955,9 @@
   document.addEventListener('change', function (e) {
     var el = e.target;
     if (el.id === 'file' && el.files[0]) { importFile(el.files[0]); return; }
+    if (el.id === 'bkfile' && el.files[0]) { importBackup(el.files[0]); return; }
+    if (el.dataset.a === 'hsel') { state.team.hsel = el.value; render(); return; }
+    if (el.dataset.cn) { saveCN(el); return; }
     if (el.dataset.a === 'tgrp') { state.team.grp = el.value; render(); return; }
     if (el.dataset.a === 'tdate') { if (el.value) { state.team.date = el.value; render(); } return; }
     if (el.dataset.a === 'tonly') { state.team.only = el.checked; render(); return; }
@@ -828,14 +973,19 @@
     }
   });
   // Quand on ferme la fenêtre de séance, la note en cours de saisie est enregistrée
+  function saveCN(el) { var t = el.value.trim(), k = el.dataset.cn; if (t) ED.cnote[k] = t; else delete ED.cnote[k]; saveED(); }
+  document.addEventListener('input', function (e) {
+    if (e.target.id === 'sq' && state.search) { state.search.q = e.target.value; document.getElementById('sres').innerHTML = searchResults(e.target.value); }
+  });
   document.addEventListener('focusout', function (e) {
+    if (e.target.dataset && e.target.dataset.cn) saveCN(e.target);
     if (e.target.id === 'ed-n') { var s = editedSlot(); if (s) { var t = e.target.value.trim(); if (t) ED.note[s.key] = t; else delete ED.note[s.key]; saveED(); buildEff(); } }
   });
 
   function tick() {
     var n = nowDate();
     if (iso(n) !== iso(now)) { now = n; resetNav(); }
-    now = n; if (!state.sheet && !state.edit) render();
+    now = n; var ae = document.activeElement; if (!state.sheet && !state.edit && !state.search && !(ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT'))) render();
   }
   if (!qs.get('date')) setInterval(tick, 60000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && !qs.get('date')) tick(); });
@@ -855,7 +1005,7 @@
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
     var hadController = !!navigator.serviceWorker.controller, reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
-      if (hadController && !reloaded && !state.edit && !state.sheet) { reloaded = true; location.reload(); }
+      if (hadController && !reloaded && !state.edit && !state.sheet && !state.search) { reloaded = true; location.reload(); }
     });
     navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
       reg.update();

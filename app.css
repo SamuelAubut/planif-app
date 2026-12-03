@@ -195,3 +195,15 @@ input, select, textarea { font-size: 16px; } /* évite le zoom automatique d'iOS
 
 .kpi .sub2 { display: block; margin-top: 2px; font-size: 11px; color: var(--accent); font-weight: 600; }
 .evbox { margin-top: 10px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; }
+
+/* v1.8 */
+.tbtns { display: flex; gap: 8px; flex: none; }
+.seg4 { display: flex; } .seg4 button { flex: 1; padding: 7px 4px; font-size: 13px; white-space: nowrap; }
+.sheet.tall { height: 82vh; max-height: 82vh; display: flex; flex-direction: column; overflow: hidden; }
+.srow { display: flex; gap: 8px; align-items: center; flex: none; }
+.srow input { flex: 1; min-width: 0; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); -webkit-appearance: none; appearance: none; }
+#sres { overflow-y: auto; flex: 1; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; padding-bottom: 16px; }
+.sres { cursor: pointer; } .sres small { margin-top: 1px; }
+.cnote { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cnote label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.cnote-ro { font-size: 13px; color: var(--muted); background: var(--card); border-radius: 10px; padding: 8px 10px; margin: 6px 0; white-space: pre-wrap; }
