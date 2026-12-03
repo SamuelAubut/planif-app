@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var APP_VERSION = 'v1.6';
+  var APP_VERSION = 'v1.7';
   var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var JOURS_C = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'];
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -191,7 +191,7 @@
     state.month = t.slice(0, 7);
     state.sel = t;
     var old = state.team || {};
-    state.team = { mode: old.mode || 'free', date: nextBizDay(t, 0), per: old.per || 'day', only: !!old.only, sel: old.sel || {}, fper: old.fper || 'Am' };
+    state.team = { mode: old.mode || 'free', date: nextBizDay(t, 0), per: old.per || 'day', only: !!old.only, sel: old.sel || {}, fper: old.fper || 'Am', grp: old.grp || '' };
   }
   function nextBizDay(dateISO, dir) {
     var d = parse(dateISO); if (dir) d = addDays(d, dir);
@@ -474,10 +474,75 @@
     var txt = cls === 'free' ? 'Libre' : cls === 'busy' ? 'Occupé' : 'Libre ' + (free[0] === 'Am' ? 'le matin' : 'l’après-midi');
     return { cls: cls, name: name, html: '<div class="prow ' + cls + '"><div class="pmain"><div class="pname">' + esc(name) + (kind === 't' && DATA && name === DATA.teacher ? ' <span class="chip">toi</span>' : '') + '</div>' + lines + '</div><span class="pstat ' + cls + '">' + txt + '</span></div>' };
   }
+
+  /* ---------- Équipe : heures restantes de tous les cours d'un groupe ---------- */
+  function colorFor(name) {
+    if (colorByName[name]) return colorByName[name];
+    var x = 0; for (var i = 0; i < name.length; i++) x = (x * 31 + name.charCodeAt(i)) % 997;
+    return PALETTE[x % PALETTE.length];
+  }
+  function slotEndedG(date, pi, h) {
+    var t = iso(now);
+    if (date < t) return true;
+    if (date > t) return false;
+    var end = pi === 0 ? toMin(settings.amEnd) : toMin(settings.pmStart) + dur(h);
+    return now.getHours() * 60 + now.getMinutes() >= end;
+  }
+  function gcStats(gc) {
+    var o = { done: 0, todo: 0, doneE: 0, todoE: 0, evalTotal: 0, next: null, last: null, nLeft: 0 };
+    gc.sl.slice().sort(function (a, b) { return (a[0] + a[1]).localeCompare(b[0] + b[1]); }).forEach(function (s) {
+      var ev = !!s[3]; if (ev) o.evalTotal += s[2];
+      var ended = slotEndedG(s[0], s[1], s[2]);
+      if (ended) { if (ev) o.doneE += s[2]; else o.done += s[2]; }
+      else { if (ev) o.todoE += s[2]; else o.todo += s[2]; o.nLeft++; if (!o.next) o.next = s[0]; }
+      o.last = s[0];
+    });
+    o.teachTotal = Math.max(0, gc.tot - o.evalTotal);
+    return o;
+  }
+  function groupsView() {
+    var T = state.team;
+    if (!TEAM.gcourses) return '<div class="card"><p style="margin:0 0 12px">Les cours des groupes ne sont pas encore chargés. Réimporte ton fichier Excel (réglages, Importer).</p><button class="btn" data-a="pick">Importer mon fichier Excel</button></div>';
+    var names = Object.keys(TEAM.gcourses).sort();
+    var today = iso(now);
+    names.sort(function (a, b) { return (groupActive(b, today) ? 1 : 0) - (groupActive(a, today) ? 1 : 0) || a.localeCompare(b); });
+    if (!T.grp || names.indexOf(T.grp) < 0) {
+      var mine = DATA && DATA.courses.length ? DATA.courses[DATA.courses.length - 1].group : '';
+      T.grp = names.indexOf(mine) >= 0 ? mine : names[0];
+    }
+    var h = '<div class="row" style="border:0;padding:4px 0 8px"><label>Groupe</label><select data-a="tgrp">' + names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === T.grp ? ' selected' : '') + '>' + esc(n) + (groupActive(n, today) ? '' : ' (inactif)') + '</option>'; }).join('') + '</select></div>';
+    var list = (TEAM.gcourses[T.grp] || []).map(function (gc) { return { gc: gc, o: gcStats(gc) }; });
+    list.sort(function (a, b) {
+      var fa = a.o.nLeft === 0 ? 1 : 0, fb = b.o.nLeft === 0 ? 1 : 0;
+      return fa - fb || (a.o.next || 'z').localeCompare(b.o.next || 'z') || a.gc.n.localeCompare(b.gc.n);
+    });
+    var tc = 0, dc = 0, te = 0, de = 0;
+    list.forEach(function (it) {
+      var gc = it.gc, o = it.o, left = Math.max(0, o.teachTotal - o.done), evLeft = Math.max(0, o.evalTotal - o.doneE);
+      var pct = o.teachTotal ? Math.min(100, Math.round(o.done / o.teachTotal * 100)) : 0, fin = left <= 0 && evLeft <= 0;
+      tc += o.teachTotal; dc += o.done; te += o.evalTotal; de += o.doneE;
+      var gap = Math.round(((o.todo) - left) * 10) / 10;
+      h += '<div class="card course" style="--c:' + colorFor(gc.n) + ';cursor:default"><div class="head"><div><div class="name">' + esc(gc.n) + '</div><div class="meta">' + esc(gc.t || 'Enseignant non indiqué') + (gc.k ? ' · ' + esc(gc.k) : '') + '</div></div>' +
+        '<div class="big">' + (fin ? '<b style="color:var(--ok)">✓</b><span>terminé</span>' : left <= 0 ? '<b style="color:var(--ok)">✓</b><span>cours donnés</span>' : '<b>' + fmtNum(left) + '</b><span>h de cours restantes</span>') + '</div></div>' +
+        '<div class="prog"><div class="bar"><i style="width:' + pct + '%"></i></div></div>' +
+        '<div class="stats"><div><b>' + fmtH(o.done) + '</b>données (' + pct + ' %)</div><div><b>' + fmtH(o.teachTotal) + '</b>de cours (hors éval.)</div><div><b>' + (o.next ? cap(shortDate(o.next)) : '—') + '</b>prochaine séance</div></div>' +
+        (o.evalTotal ? '<div class="evbox"><b>Évaluations</b> : ' + fmtH(o.doneE) + ' faites sur ' + fmtH(o.evalTotal) + (evLeft > 0 ? ' · <b>' + fmtH(evLeft) + ' restantes</b>' : ' · <span class="badge-ok">terminées</span>') + '</div>' : '') +
+        (gap !== 0 ? '<div class="badge-warn" style="font-size:12px;margin-top:8px">' + (gap < 0 ? fmtH(-gap) + ' de cours pas encore planifiées' : '+' + fmtH(gap) + ' de cours planifiées en trop') + '</div>' : '') +
+        '</div>';
+    });
+    if (!list.length) h += '<div class="banner none">Aucun cours trouvé pour ce groupe.</div>';
+    else {
+      var cell = function (v, l) { return '<div><b style="color:var(--ink);font-size:15px;display:block">' + v + '</b>' + l + '</div>'; };
+      h += '<div class="card"><h2>Groupe ' + esc(T.grp) + ' — cours</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:var(--muted)">' + cell(fmtH(dc), 'données') + cell(fmtH(Math.max(0, tc - dc)), 'restantes') + cell(fmtH(tc), 'au total') + '</div>' +
+        '<h2 style="margin-top:12px">Groupe ' + esc(T.grp) + ' — évaluations</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:var(--muted)">' + cell(fmtH(de), 'faites') + cell(fmtH(Math.max(0, te - de)), 'restantes') + cell(fmtH(te), 'au total') + '</div></div>';
+    }
+    return h;
+  }
+
   function viewTeam() {
     var T = state.team, h = top('Équipe', 'Qui est libre, et quand');
     if (!TEAM) return h + '<div class="card"><h2>Horaires de l’équipe</h2><p style="margin:0 0 12px">Les horaires des autres enseignants et des groupes ne sont pas encore chargés. Réimporte ton fichier Excel : ils sont lus dans le même fichier, sur cet appareil seulement.</p><button class="btn" data-a="pick">Importer mon fichier Excel</button></div>';
-    h += '<div class="seg" style="margin:4px 0 8px"><button data-a="tmode" data-v="free" class="' + (T.mode === 'free' ? 'on' : '') + '">Qui est libre ?</button><button data-a="tmode" data-v="find" class="' + (T.mode === 'find' ? 'on' : '') + '">Trouver une date</button></div>';
+    h += '<div class="seg" style="margin:4px 0 8px"><button data-a="tmode" data-v="free" class="' + (T.mode === 'free' ? 'on' : '') + '">Qui est libre ?</button><button data-a="tmode" data-v="find" class="' + (T.mode === 'find' ? 'on' : '') + '">Date commune</button><button data-a="tmode" data-v="groups" class="' + (T.mode === 'groups' ? 'on' : '') + '">Groupes</button></div>';
     var tn = Object.keys(TEAM.teachers).sort(function (a, b) { return a.localeCompare(b, 'fr'); });
     var gn = Object.keys(TEAM.groups).sort();
     if (T.mode === 'free') {
@@ -494,6 +559,8 @@
         if (T.only) rows = rows.filter(function (r) { return r.cls !== 'busy'; });
         h += '<div class="section-title">' + sec[0] + ' — ' + nf + ' libre' + (nf > 1 ? 's' : '') + ' sur ' + sec[1].length + '</div><div class="card" style="padding:4px 14px">' + (rows.map(function (r) { return r.html; }).join('') || '<div class="note" style="padding:10px 0">Personne.</div>') + '</div>';
       });
+    } else if (T.mode === 'groups') {
+      h += groupsView();
     } else {
       var chips = function (kind, arr) { return arr.map(function (n) { var k = kind + ':' + n; return '<button class="pick' + (T.sel[k] ? ' on' : '') + '" data-a="tsel" data-v="' + esc(k) + '">' + esc(n) + '</button>'; }).join(''); };
       h += '<div class="card"><h2>Qui doit être libre ?</h2><div class="picks">' + chips('t', tn) + '</div><div class="section-title" style="margin:10px 0 6px">Groupes</div><div class="picks">' + chips('g', gn.filter(function (n) { return groupActive(n, iso(now)); })) + '</div><div style="margin-top:8px"><button class="mini" data-a="tclear">Tout désélectionner</button></div></div>';
@@ -746,6 +813,7 @@
   document.addEventListener('change', function (e) {
     var el = e.target;
     if (el.id === 'file' && el.files[0]) { importFile(el.files[0]); return; }
+    if (el.dataset.a === 'tgrp') { state.team.grp = el.value; render(); return; }
     if (el.dataset.a === 'tdate') { if (el.value) { state.team.date = el.value; render(); } return; }
     if (el.dataset.a === 'tonly') { state.team.only = el.checked; render(); return; }
     if (el.dataset.a === 'groupsel') { settings.group = el.value; save('planif.settings', settings); render(); }

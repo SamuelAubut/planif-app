@@ -126,6 +126,25 @@
       if (isGroup) out.groups[n] = pack(ds, function (d, s) { var c = course(d, s); return c.name + (c.teacher ? ' · ' + c.teacher : ''); });
       else out.teachers[n] = pack(ds, function (d, s) { var c = course(d, s); return c.name + (c.group ? ' · ' + c.group : ''); });
     });
+    out.gcourses = {};
+    Object.keys(out.groups).forEach(function (n) {
+      var ds = parseSheet(wb.Sheets[wb.SheetNames.filter(function (x) { return x.replace(/\s+/g, '') === n; })[0] || n], n);
+      var byName = {}, list = [];
+      ds.courses.forEach(function (c) {
+        var o = byName[c.name];
+        if (!o) { o = byName[c.name] = { n: c.name, t: [], k: c.ministry, tot: 0, sl: [], id: {} }; list.push(o); }
+        if (c.teacher && o.t.indexOf(c.teacher) < 0) o.t.push(c.teacher);
+        o.tot += c.total; o.id[c.id] = 1;
+      });
+      ds.days.forEach(function (d) {
+        ['Am', 'Pm'].forEach(function (per, pi) {
+          d.slots[per].forEach(function (s) {
+            list.forEach(function (o) { if (o.id[s.c]) o.sl.push([d.date, pi, s.h, s.ev || 0]); });
+          });
+        });
+      });
+      out.gcourses[n] = list.filter(function (o) { return o.tot > 0 || o.sl.length; }).map(function (o) { return { n: o.n, t: o.t.join(', '), k: o.k, tot: o.tot, sl: o.sl }; });
+    });
     return out;
   }
 
