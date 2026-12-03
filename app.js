@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  var APP_VERSION = 'v1.4';
   var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var JOURS_C = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'];
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -285,7 +286,7 @@
     }
     var ev = nextEval(t);
     if (ev) h += '<div class="card"><h2>Prochaine évaluation</h2><div class="list-row"><div><b>' + esc(courseById[ev.c].name) + '</b><small>' + esc(courseById[ev.c].groupShort) + ' · ' + EV_LABEL[ev.ev] + '</small></div><div style="text-align:right"><b>' + cap(shortDate(ev.date)) + '</b><small>' + (ev.per === 'Am' ? 'matin' : 'après-midi') + '</small></div></div></div>';
-    return h;
+    return h + '<div class="ver">' + APP_VERSION + '</div>';
   }
 
   function viewWeek() {
@@ -517,7 +518,7 @@
     if (DATA) h += '<div class="note" style="padding:6px 0">' + (TEAM ? 'Équipe : ' + Object.keys(TEAM.teachers).length + ' enseignants et ' + Object.keys(TEAM.groups).length + ' groupes chargés (sur cet appareil seulement).' : 'Horaires de l’équipe non chargés : réimporte ton fichier.') + '</div>';
     if (DATA) h += '<div class="row"><label>Ajouter à mon calendrier<small>Fichier .ics des séances à venir (groupe affiché)</small></label><button class="btn alt" data-a="ics">Exporter</button></div>';
     if (DATA) h += '<div class="row"><label>Effacer mes données<small>Retire la planification, les notes et les modifications de cet appareil</small></label><button class="btn danger" data-a="reset">Effacer</button></div>';
-    h += '<div class="row"><label>Fermer</label><button class="btn alt" data-a="closesheet">OK</button></div></div></div>';
+    h += '<div class="row"><label>Fermer</label><button class="btn alt" data-a="closesheet">OK</button></div><div class="ver">Mon horaire ' + APP_VERSION + '</div></div></div>';
     return h;
   }
   function perSelect(id, v) { return '<select id="' + id + '"><option value="Am"' + (v === 'Am' ? ' selected' : '') + '>Matin</option><option value="Pm"' + (v === 'Pm' ? ' selected' : '') + '>Après-midi</option></select>'; }
