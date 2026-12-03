@@ -561,6 +561,7 @@
     var v = DATA ? { today: viewToday, week: viewWeek, month: viewMonth, courses: viewCourses, team: viewTeam, stats: viewStats }[state.tab]() : viewEmpty();
     var tabs = !DATA ? '' : '<nav class="tabs">' + TABS.map(function (t) { return '<button data-a="tab" data-v="' + t[0] + '" class="' + (state.tab === t[0] ? 'on' : '') + '">' + ICONS[t[2]] + t[1] + '</button>'; }).join('') + '</nav>';
     document.getElementById('app').innerHTML = v + tabs + (state.sheet ? sheetView() : '') + (state.edit && DATA ? editView() : '') + '<input type="file" id="file" accept=".xlsx,.xlsm" hidden>';
+    document.getElementById('app').classList.toggle('locked', !!(state.sheet || (state.edit && DATA)));
     if (DATA && state.tab === 'week') {
       var tot = 0, ws = parse(state.weekStart);
       for (var i = 0; i < 5; i++) { var d = EFF[iso(addDays(ws, i))]; ['Am', 'Pm'].forEach(function (p) { cslots(d, p).forEach(function (s) { tot += s.h; }); }); }
@@ -742,6 +743,17 @@
   }
   if (!qs.get('date')) setInterval(tick, 60000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && !qs.get('date')) tick(); });
+
+  // Bloque le zoom par pincement et le double-tap (iOS ignore user-scalable)
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) { document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false }); });
+  document.addEventListener('touchmove', function (e) {
+    if (e.touches.length > 1) e.preventDefault();
+    else if (e.target.classList && e.target.classList.contains('sheet-bg')) e.preventDefault();
+  }, { passive: false });
+  var lastTap = 0;
+  document.addEventListener('touchend', function (e) {
+    var t = Date.now(); if (t - lastTap < 350) e.preventDefault(); lastTap = t;
+  }, { passive: false });
 
   render();
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(function () {});

@@ -16,7 +16,7 @@
   }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--ink);
+html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); color: var(--ink);
   font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; }
 body { position: fixed; inset: 0; }
 button { font: inherit; color: inherit; }
@@ -183,3 +183,10 @@ input.num { width: 64px; font: inherit; padding: 8px; border-radius: 10px; borde
 .nav .mid small { margin-top: 2px; }
 .tabs button { font-size: 10.5px; }
 
+
+/* Pas de zoom ; pas de défilement de l'arrière-plan quand une feuille est ouverte */
+button, a, [data-a], input, select, textarea { touch-action: manipulation; }
+#app.locked { overflow: hidden; }
+.sheet-bg { overscroll-behavior: contain; touch-action: none; }
+.sheet { overscroll-behavior: contain; touch-action: pan-y; -webkit-overflow-scrolling: touch; }
+input, select, textarea { font-size: 16px; } /* évite le zoom automatique d'iOS dans les champs */
