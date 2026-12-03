@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var APP_VERSION = 'v2.0';
+  var APP_VERSION = 'v2.0.1';
   var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var JOURS_C = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'];
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -55,7 +55,21 @@
     lastFlat = strmap(cur); save('planif.edits', ED); scheduleSync();
   }
   function resetED() { ED = newED(); lastFlat = strmap(flat(ED)); save('planif.edits', ED); }
+  function migrateCnotes() {
+    if (!DATA) return;
+    ED.ts = ED.ts || {};
+    Object.keys(ED.cnote).forEach(function (k) {
+      var i = k.indexOf('|'), g = k.slice(0, i), nm = k.slice(i + 1), full = {};
+      if (g.length > 8 || /^\d{4}/.test(g)) return; // déjà un code complet
+      DATA.courses.forEach(function (c) { var cg = String(c.group).replace(/\s+/g, ''); if (c.name === nm && shortOf(cg) === g) full[cg] = 1; });
+      var f = Object.keys(full); if (f.length !== 1) return;
+      var nk = f[0] + '|' + nm; if (!(nk in ED.cnote)) ED.cnote[nk] = ED.cnote[k];
+      delete ED.cnote[k]; ED.ts['cnote|' + k] = Date.now(); ED.ts['cnote|' + nk] = Date.now();
+      save('planif.edits', ED);
+    });
+  }
   function initTs() {
+    migrateCnotes();
     ED.ts = ED.ts || {};
     var cur = flat(ED), t = Date.now(), ch = false, def = JSON.stringify({ amEnd: DEF_SETTINGS.amEnd, pmStart: DEF_SETTINGS.pmStart, durs: DEF_SETTINGS.durs });
     Object.keys(cur).forEach(function (id) {
@@ -225,9 +239,16 @@
   }
 
   var courseById = {}, colorByName = {};
+  function shortOf(g) { return (String(g).match(/EL[CN]\d$/) || [g])[0]; }
   function indexCourses() {
     courseById = {}; colorByName = {};
     if (!DATA) return;
+    // Deux groupes d'années différentes (ex. 2508ELC1 et 2608ELC1) ne doivent pas être confondus : on garde le code complet en cas de doublon
+    var fulls = {};
+    DATA.courses.forEach(function (c) { var g = String(c.group).replace(/\s+/g, ''), sh = shortOf(g); (fulls[sh] = fulls[sh] || {})[g] = 1; });
+    var clash = Object.keys(fulls).some(function (k) { return Object.keys(fulls[k]).length > 1; });
+    DATA.courses.forEach(function (c) { var g = String(c.group).replace(/\s+/g, ''), sh = shortOf(g); c.groupShort = clash ? g : sh; });
+    if (settings.group !== 'all' && !DATA.courses.some(function (c) { return c.groupShort === settings.group; })) { settings.group = 'all'; save('planif.settings', settings); }
     var i = 0;
     DATA.courses.forEach(function (c) {
       courseById[c.id] = c;
@@ -414,7 +435,7 @@
     return '<div class="top"><div><h1>' + title + '</h1><div class="sub">' + sub + '</div></div>' +
       '<div class="tbtns"><button class="icon-btn" data-a="search" aria-label="Rechercher">' + ICONS.search + '</button><button class="icon-btn" data-a="settings" aria-label="Réglages">' + ICONS.gear + '</button></div></div>';
   }
-  function cnKey(c) { return c.groupShort + '|' + c.name; }
+  function cnKey(c) { return String(c.group).replace(/\s+/g, '') + '|' + c.name; }
   function remainingOf(o) { return Math.max(0, o.teachTotal - o.done); }
   function evalLeftOf(o) { return Math.max(0, o.evalTotal - o.doneE); }
 
