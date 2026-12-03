@@ -674,7 +674,7 @@
     var el = e.target.closest('[data-a]'); if (!el) return;
     var a = el.dataset.a, v = el.dataset.v;
     if (a === 'stop') return;
-    if (a === 'tab') { state.tab = v; window.scrollTo(0, 0); }
+    if (a === 'tab') { state.tab = v; document.getElementById('app').scrollTop = 0; }
     else if (a === 'group') { settings.group = v; save('planif.settings', settings); }
     else if (a === 'wk') { state.weekStart = v === '0' ? iso(mondayOf(now)) : iso(addDays(parse(state.weekStart), 7 * +v)); }
     else if (a === 'mo') {
