@@ -144,3 +144,22 @@ select, input[type=time] { font: inherit; padding: 8px; border-radius: 10px; bor
 .seg button { border: 0; background: none; padding: 7px 12px; border-radius: 9px; cursor: pointer; font-weight: 600; color: var(--muted); }
 .seg button.on { background: var(--accent); color: #fff; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(90px + var(--safe-b)); background: #172033; color: #fff; padding: 10px 16px; border-radius: 12px; z-index: 20; font-size: 14px; }
+
+/* Séances modifiables */
+.slot, .day .r, .sessions div[data-a] { cursor: pointer; }
+.slot.off { opacity: .6; } .slot.off .t, .day .r.off span:nth-child(3), .sessions .x span { text-decoration: line-through; }
+.day .r.off { opacity: .6; }
+.sessions .x { opacity: .55; }
+.chip.bad { background: #fde2df; color: #b3261e; }
+.chip.mv { background: #e3ecff; color: #2748a8; }
+@media (prefers-color-scheme: dark) { .chip.bad { background: #4a2020; color: #ffb4a9; } .chip.mv { background: #223055; color: #b9ccff; } }
+.snote { font-size: 12px; color: var(--muted); margin-top: 3px; font-style: italic; white-space: pre-wrap; }
+.banner.warn { background: #fff1d6; color: #7a4a00; font-weight: 600; cursor: pointer; }
+@media (prefers-color-scheme: dark) { .banner.warn { background: #4a3510; color: #ffd48a; } }
+.addbtn { width: 100%; margin: 4px 0 8px; }
+.mini { border: 1px dashed var(--line); background: none; color: var(--muted); border-radius: 8px; font-size: 12px; padding: 3px 8px; cursor: pointer; }
+.cell .bars i.x { opacity: .45; text-decoration: line-through; }
+textarea { width: 100%; font: inherit; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); margin-top: 6px; resize: vertical; }
+input[type=date], select { font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); max-width: 100%; }
+input.num { width: 64px; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+.sheet .row .btn { flex: none; }
