@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var APP_VERSION = 'v1.8';
+  var APP_VERSION = 'v1.9';
   var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var JOURS_C = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'];
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -28,9 +28,166 @@
   var DATA = load('planif.data', null) || window.DEFAULT_DATA || null;
   var TEAM = load('planif.team', null);
   // Modifications de l'utilisateur : annulations, déplacements, ajouts, notes, heures
-  function newED() { return { status: {}, move: {}, time: {}, note: {}, cnote: {}, adds: [] }; }
+  function newED() { return { status: {}, move: {}, time: {}, note: {}, cnote: {}, adds: [], ts: {} }; }
   var ED = Object.assign(newED(), load('planif.edits', {}));
-  function saveED() { save('planif.edits', ED); }
+
+  /* ---------- Synchronisation entre appareils (Gist GitHub privé) ---------- */
+  // Chaque modification est une « entrée » horodatée (id = type|clé). À la synchro, on garde l'entrée la plus récente
+  // (les suppressions sont des entrées vides horodatées), ce qui fusionne proprement les changements de deux appareils.
+  var SYNC_FILE = 'planif-sync.json', DAY = 864e5;
+  var SYNC = Object.assign({ token: '', gistId: '', scope: '', scopeAt: 0, last: 0, err: '', skipScope: '' }, load('planif.sync', {}));
+  function saveSync() { save('planif.sync', SYNC); }
+  var lastFlat = {};
+  function cfgVal() { return { amEnd: settings.amEnd, pmStart: settings.pmStart, durs: settings.durs.map(Number) }; }
+  function flat(E) {
+    var m = {};
+    ['status', 'move', 'time', 'note', 'cnote'].forEach(function (k) { Object.keys(E[k] || {}).forEach(function (key) { m[k + '|' + key] = E[k][key]; }); });
+    (E.adds || []).forEach(function (a) { m['add|' + a.id] = a; });
+    m['cfg|times'] = cfgVal();
+    return m;
+  }
+  function strmap(m) { var o = {}; Object.keys(m).forEach(function (k) { o[k] = JSON.stringify(m[k]); }); return o; }
+  function vs(v) { return v === null || v === undefined ? '' : JSON.stringify(v); }
+  function saveED() {
+    var cur = flat(ED), t = Date.now(); ED.ts = ED.ts || {};
+    Object.keys(cur).forEach(function (id) { if (lastFlat[id] !== JSON.stringify(cur[id])) ED.ts[id] = t; });
+    Object.keys(lastFlat).forEach(function (id) { if (!(id in cur)) ED.ts[id] = t; });
+    lastFlat = strmap(cur); save('planif.edits', ED); scheduleSync();
+  }
+  function resetED() { ED = newED(); lastFlat = strmap(flat(ED)); save('planif.edits', ED); }
+  function initTs() {
+    ED.ts = ED.ts || {};
+    var cur = flat(ED), t = Date.now(), ch = false, def = JSON.stringify({ amEnd: DEF_SETTINGS.amEnd, pmStart: DEF_SETTINGS.pmStart, durs: DEF_SETTINGS.durs });
+    Object.keys(cur).forEach(function (id) {
+      if (ED.ts[id] != null) return;
+      if (id === 'cfg|times' && JSON.stringify(cur[id]) === def) return;
+      ED.ts[id] = t; ch = true;
+    });
+    lastFlat = strmap(cur); if (ch) save('planif.edits', ED);
+  }
+  function entriesOf(E) {
+    var cur = flat(E), o = {}; E.ts = E.ts || {};
+    Object.keys(cur).forEach(function (id) { o[id] = { t: E.ts[id] || 0, v: cur[id] }; });
+    Object.keys(E.ts).forEach(function (id) { if (!(id in cur)) o[id] = { t: E.ts[id], v: null }; });
+    return o;
+  }
+  function mergeEntries(L, R) {
+    var out = {}, chL = false, chR = false, ids = {}, old = Date.now() - 90 * DAY;
+    Object.keys(L).forEach(function (k) { ids[k] = 1; }); Object.keys(R).forEach(function (k) { ids[k] = 1; });
+    Object.keys(ids).forEach(function (id) {
+      var l = L[id], r = R[id], w = !r ? l : !l ? r : (l.t > r.t ? l : r);
+      if (w.v === null && w.t < old) { if (l && l.v !== null) chL = true; if (r) chR = true; if (l && l.v === null) chL = true; return; } // vieilles suppressions : on les oublie
+      out[id] = w;
+      if (!l || vs(l.v) !== vs(w.v) || l.t !== w.t) chL = true;
+      if (!r || vs(r.v) !== vs(w.v) || r.t !== w.t) chR = true;
+    });
+    return { out: out, chL: chL, chR: chR };
+  }
+  function applyMerged(out) {
+    var E = newED(), cfg = null;
+    Object.keys(out).forEach(function (id) {
+      var e = out[id], i = id.indexOf('|'), k = id.slice(0, i), key = id.slice(i + 1);
+      E.ts[id] = e.t; if (e.v === null) return;
+      if (k === 'add') E.adds.push(e.v); else if (k === 'cfg') cfg = e.v; else if (E[k]) E[k][key] = e.v;
+    });
+    if (cfg && cfg.durs && cfg.durs.length === 4) {
+      settings.amEnd = cfg.amEnd || settings.amEnd; settings.pmStart = cfg.pmStart || settings.pmStart; settings.durs = cfg.durs.map(Number); save('planif.settings', settings);
+    }
+    ED = E; lastFlat = strmap(flat(ED)); save('planif.edits', ED); reindex();
+  }
+  function scopeOf() { return DATA ? (DATA.sheet || settings.sheet) + '|' + (DATA.days.length ? DATA.days[0].date : '') : ''; }
+  function SyncErr(msg, status, soft) { var e = new Error(msg); e.status = status; e.soft = soft; return e; }
+  function gh(path, method, body) {
+    return fetch('https://api.github.com' + path, {
+      method: method || 'GET', cache: 'no-store',
+      headers: Object.assign({ Authorization: 'Bearer ' + SYNC.token, Accept: 'application/vnd.github+json' }, body ? { 'Content-Type': 'application/json' } : {}),
+      body: body ? JSON.stringify(body) : undefined
+    }).then(function (r) {
+      if (r.status === 401) throw SyncErr('Jeton refusé par GitHub : vérifie-le ou crée-en un nouveau.', 401);
+      if (r.status === 403 || r.status === 429) throw SyncErr('GitHub limite les requêtes : réessaie plus tard.', r.status);
+      if (r.status === 404) throw SyncErr('Introuvable', 404);
+      if (!r.ok) throw SyncErr('Erreur GitHub ' + r.status, r.status);
+      return r.json();
+    }, function () { throw SyncErr('Hors ligne', 0); });
+  }
+  function docOf(g) {
+    var f = g && g.files && g.files[SYNC_FILE]; if (!f) return {};
+    try { return JSON.parse(f.content); } catch (x) { return {}; }
+  }
+  function getRemote() {
+    function byList() {
+      return gh('/gists?per_page=100').then(function (list) {
+        var hit = null; list.forEach(function (g) { if (!hit && g.files && g.files[SYNC_FILE]) hit = g; });
+        if (!hit) return null;
+        return gh('/gists/' + hit.id).then(function (g) { SYNC.gistId = g.id; return { id: g.id, doc: docOf(g) }; });
+      });
+    }
+    if (SYNC.gistId) return gh('/gists/' + SYNC.gistId).then(function (g) { return { id: g.id, doc: docOf(g) }; }, function (e) { if (e.status === 404) { SYNC.gistId = ''; return byList(); } throw e; });
+    return byList();
+  }
+  var syncing = false, again = false, syncTimer = null, warned401 = false;
+  function scheduleSync() {
+    if (!SYNC.token || !DATA) return;
+    clearTimeout(syncTimer); syncTimer = setTimeout(function () { syncNow(false); }, 2500);
+  }
+  function syncNow(manual) {
+    if (!SYNC.token || !DATA) return;
+    if (syncing) { again = true; return; }
+    syncing = true; clearTimeout(syncTimer);
+    var sc = scopeOf(), summary = '';
+    if (SYNC.scope !== sc) { SYNC.scope = sc; SYNC.scopeAt = Date.now(); saveSync(); }
+    getRemote().then(function (rem) {
+      var doc = (rem && rem.doc) || {}, R = doc.entries || {}, L = entriesOf(ED), force = !rem, scopeAt = SYNC.scopeAt;
+      if (doc.scope && doc.scope !== sc) {
+        if ((doc.scopeAt || 0) > SYNC.scopeAt) throw SyncErr('La synchronisation contient une autre planification (« ' + String(doc.scope).split('|')[0] + ' », début ' + String(doc.scope).split('|')[1] + '). Importe le dernier fichier Excel sur cet appareil.', 0, true);
+        var has = Object.keys(R).some(function (id) { return R[id].v !== null && id.indexOf('cfg|') !== 0; }), tag = doc.scope + '|' + doc.scopeAt;
+        if (has) {
+          if (SYNC.skipScope === tag) throw SyncErr('Synchro en pause : une ancienne planification est encore dans le Gist.', 0, true);
+          if (!window.confirm('Le Gist de synchronisation contient les modifications d’une autre planification (début ' + String(doc.scope).split('|')[1] + '). Les remplacer par celles de cet appareil (début ' + sc.split('|')[1] + ') ?')) { SYNC.skipScope = tag; saveSync(); throw SyncErr('Synchro en pause : une ancienne planification est encore dans le Gist.', 0, true); }
+        }
+        R = {}; force = true;
+      } else if (doc.scope === sc) scopeAt = doc.scopeAt || scopeAt;
+      var m = mergeEntries(L, R);
+      if (m.chL) { applyMerged(m.out); summary = 'modifications reçues'; }
+      if (m.chR || force) {
+        var nd = { app: 'planif-app', v: 1, scope: sc, scopeAt: scopeAt, updated: new Date().toISOString(), entries: m.out }, files = {}; files[SYNC_FILE] = { content: JSON.stringify(nd) };
+        if (rem) return gh('/gists/' + rem.id, 'PATCH', { files: files }).then(function () { summary = (summary ? summary + ' et ' : '') + 'modifications envoyées'; });
+        return gh('/gists', 'POST', { description: 'Mon horaire : synchronisation (ne pas modifier)', public: false, files: files }).then(function (g) { SYNC.gistId = g.id; summary = 'Gist privé créé'; });
+      }
+    }).then(function () {
+      SYNC.last = Date.now(); SYNC.err = ''; saveSync(); syncing = false;
+      if (manual) toast(summary ? 'Synchronisé : ' + summary + '.' : 'Déjà à jour.');
+      afterSync(manual);
+    }, function (e) {
+      syncing = false; SYNC.err = e.message || 'Erreur de synchronisation'; saveSync();
+      if (e.status === 401 && !warned401) { warned401 = true; toast(SYNC.err); }
+      else if (manual) toast(SYNC.err);
+      afterSync(manual);
+    });
+  }
+  function afterSync(manual) {
+    var ae = document.activeElement, typing = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT');
+    if (!typing && (manual || (!state.sheet && !state.edit && !state.search))) render();
+    if (again) { again = false; syncNow(false); }
+  }
+  function syncLabel() {
+    if (!SYNC.token) return '';
+    var d = SYNC.last ? new Date(SYNC.last) : null;
+    return ' · ☁ ' + (SYNC.err && SYNC.err !== 'Hors ligne' ? 'erreur' : d ? pad(d.getHours()) + ':' + pad(d.getMinutes()) : '…');
+  }
+  function syncStatus() {
+    var d = SYNC.last ? new Date(SYNC.last) : null, t = d ? (iso(d) === iso(new Date()) ? '' : shortDate(iso(d)) + ' à ') + pad(d.getHours()) + ' h ' + pad(d.getMinutes()) : '';
+    return SYNC.err ? '⚠ ' + SYNC.err + (t ? ' (dernière synchro : ' + t + ')' : '') : t ? 'Dernière synchro : ' + t + '.' : 'Pas encore synchronisé.';
+  }
+  function syncConnect() {
+    var el = document.getElementById('sync-tok'), tok = el ? el.value.trim() : '';
+    if (!tok) return toast('Colle ton jeton GitHub.');
+    var prev = SYNC.token; SYNC.token = tok;
+    gh('/gists?per_page=1').then(function () {
+      SYNC.err = ''; SYNC.gistId = ''; SYNC.scope = scopeOf(); SYNC.scopeAt = Date.now(); SYNC.skipScope = ''; warned401 = false; saveSync();
+      state.syncForm = false; render(); toast('Connecté à GitHub.'); syncNow(true);
+    }, function (e) { SYNC.token = prev; toast(e.status === 401 ? 'Jeton refusé par GitHub. Vérifie qu’il a la permission « gist ».' : e.message); });
+  }
 
   var qs = new URLSearchParams(location.search);
   function nowDate() {
@@ -185,7 +342,7 @@
   }
 
   /* ---------- État ---------- */
-  var state = { team: null, tab: 'today', weekStart: null, month: null, sel: null, open: null, sheet: false, edit: null, showMove: false, search: null };
+  var state = { syncForm: false, team: null, tab: 'today', weekStart: null, month: null, sel: null, open: null, sheet: false, edit: null, showMove: false, search: null };
   var now = nowDate();
   function resetNav() {
     var t = iso(now);
@@ -202,6 +359,7 @@
   }
   resetNav();
   reindex();
+  initTs();
 
   /* ---------- Éléments de rendu ---------- */
   function slotChips(s, stt) {
@@ -303,7 +461,7 @@
     }
     var ev = nextEval(t);
     if (ev) h += '<div class="card"><h2>Prochaine évaluation</h2><div class="list-row"><div><b>' + esc(courseById[ev.c].name) + '</b><small>' + esc(courseById[ev.c].groupShort) + ' · ' + EV_LABEL[ev.ev] + '</small></div><div style="text-align:right"><b>' + cap(shortDate(ev.date)) + '</b><small>' + (ev.per === 'Am' ? 'matin' : 'après-midi') + '</small></div></div></div>';
-    return h + '<div class="ver">' + APP_VERSION + '</div>';
+    return h + '<div class="ver">' + APP_VERSION + syncLabel() + '</div>';
   }
 
   function viewWeek() {
@@ -701,10 +859,15 @@
       h += '<div class="row"><label>Sauvegarder mes modifications<small>' + nm + ' modification' + (nm > 1 ? 's' : '') + ' (annulations, déplacements, ajouts, notes, heures).' + (settings.lastBackup ? ' Dernière sauvegarde : ' + esc(settings.lastBackup) + '.' : ' Jamais sauvegardées.') + '</small></label><button class="btn alt" data-a="bkexp">Sauvegarder</button></div>';
       h += '<div class="row"><label>Restaurer une sauvegarde<small>Importe d’abord ton Excel, puis choisis le fichier .json</small></label><button class="btn alt" data-a="bkpick">Restaurer</button></div>';
     }
+    if (DATA) {
+      if (SYNC.token) h += '<div class="row"><label>Synchronisation entre appareils<small>Connecté à GitHub (Gist privé). ' + esc(syncStatus()) + '</small></label><span class="btns2"><button class="btn alt" data-a="syncnow">Synchroniser</button><button class="btn danger" data-a="syncoff">Déconnecter</button></span></div>';
+      else if (!state.syncForm) h += '<div class="row"><label>Synchroniser mes appareils<small>Garde tes modifications identiques sur le téléphone et l’ordinateur, grâce à un Gist privé de ton compte GitHub (gratuit).</small></label><button class="btn alt" data-a="syncform">Configurer</button></div>';
+      else h += '<div class="syncform"><b>Connecter GitHub</b><ol><li>Ouvre <a href="https://github.com/settings/tokens/new?scopes=gist&description=Mon%20horaire" target="_blank" rel="noopener">cette page GitHub</a> (connecte-toi si besoin).</li><li>Choisis une expiration (ex. 1 an), garde seulement la case <b>gist</b> cochée, puis « Generate token ».</li><li>Copie le jeton qui commence par <i>ghp_</i> et colle-le ici :</li></ol><input type="password" id="sync-tok" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ghp_…"><div class="row" style="border:0;padding-bottom:0"><button class="btn" data-a="syncgo">Connecter</button><button class="btn alt" data-a="syncno">Annuler</button></div><div class="note">Sur ton autre appareil, refais les mêmes étapes avec un nouveau jeton : il retrouvera le même Gist automatiquement.</div></div>';
+    }
     if (DATA) h += '<div class="row"><label>Ajouter à mon calendrier<small>Fichier .ics des séances à venir (groupe affiché)</small></label><button class="btn alt" data-a="ics">Exporter</button></div>';
     if (DATA) h += '<div class="row"><label>Effacer mes données<small>Retire la planification, les notes et les modifications de cet appareil</small></label><button class="btn danger" data-a="reset">Effacer</button></div>';
     h += '<div class="row"><label>Mettre à jour l’application<small>Recharge la dernière version (tes données sont conservées)</small></label><button class="btn alt" data-a="upd">Mettre à jour</button></div>';
-    h += '<div class="row"><label>Fermer</label><button class="btn alt" data-a="closesheet">OK</button></div><div class="ver">Mon horaire ' + APP_VERSION + '</div></div></div>';
+    h += '<div class="row"><label>Fermer</label><button class="btn alt" data-a="closesheet">OK</button></div><div class="ver">Mon horaire ' + APP_VERSION + syncLabel() + '</div></div></div>';
     return h;
   }
   function perSelect(id, v) { return '<select id="' + id + '"><option value="Am"' + (v === 'Am' ? ' selected' : '') + '>Matin</option><option value="Pm"' + (v === 'Pm' ? ' selected' : '') + '>Après-midi</option></select>'; }
@@ -791,10 +954,10 @@
               if (!parsed.courses.length) throw new Error('Aucun cours trouvé dans cet onglet.');
               parsed.importedAt = iso(new Date());
               var same = DATA && DATA.sheet === nm && DATA.days.length && parsed.days.length && DATA.days[0].date === parsed.days[0].date;
-              if (!same) { ED = newED(); saveED(); }
+              if (!same) resetED();
               DATA = parsed; settings.sheet = nm; if (groups().indexOf(settings.group) < 0) settings.group = 'all';
               TEAM = team; if (team) save('planif.team', team); else { try { localStorage.removeItem('planif.team'); } catch (x) {} }
-              save('planif.data', DATA); save('planif.settings', settings); reindex(); resetNav();
+              save('planif.data', DATA); save('planif.settings', settings); reindex(); resetNav(); syncAfterImport();
               state.sheet = false; render(); toast('Planification mise à jour' + (team ? ' · équipe : ' + Object.keys(team.teachers).length + ' enseignants, ' + Object.keys(team.groups).length + ' groupes' : '') + '.');
             } catch (e) { toast('Erreur : ' + e.message); }
           };
@@ -835,6 +998,7 @@
     };
     fr.readAsText(file);
   }
+  function syncAfterImport() { var sc = scopeOf(); if (SYNC.scope !== sc) { SYNC.scope = sc; SYNC.scopeAt = Date.now(); saveSync(); } scheduleSync(); }
   function exportICS() {
     var L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mon horaire//FR', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:Mes cours'];
     var stamp = iso(new Date()).replace(/-/g, '') + 'T000000Z', n = 0;
@@ -910,6 +1074,11 @@
     else if (a === 'closesearch') { state.search = null; }
     else if (a === 'sgo') { return searchGo(el.dataset.t, v); }
     else if (a === 'bkexp') { exportBackup(); return; }
+    else if (a === 'syncform') { state.syncForm = true; }
+    else if (a === 'syncno') { state.syncForm = false; }
+    else if (a === 'syncgo') { syncConnect(); return; }
+    else if (a === 'syncnow') { syncNow(true); return; }
+    else if (a === 'syncoff') { SYNC.token = ''; SYNC.gistId = ''; SYNC.err = ''; SYNC.last = 0; saveSync(); toast('Synchronisation désactivée sur cet appareil.'); }
     else if (a === 'bkpick') { document.getElementById('bkfile').click(); return; }
     else if (a === 'hgo') { var T0 = state.team; T0.mode = 'horaire'; T0.hsel = el.dataset.k; T0.hws = iso(mondayOf(parse(el.dataset.d))); }
     else if (a === 'hwk') { var T1 = state.team; T1.hws = v === '0' ? iso(mondayOf(now)) : iso(addDays(parse(T1.hws), 7 * +v)); }
@@ -920,7 +1089,7 @@
       if (!window.confirmReset) { window.confirmReset = true; toast('Touche encore « Effacer » pour confirmer.'); setTimeout(function () { window.confirmReset = false; }, 4000); return; }
       window.confirmReset = false;
       try { localStorage.removeItem('planif.data'); localStorage.removeItem('planif.edits'); localStorage.removeItem('planif.team'); } catch (x) {}
-      DATA = null; TEAM = null; ED = newED(); settings.group = 'all'; save('planif.settings', settings); reindex(); resetNav(); state.sheet = false; toast('Données effacées de cet appareil.');
+      DATA = null; TEAM = null; resetED(); settings.group = 'all'; save('planif.settings', settings); reindex(); resetNav(); state.sheet = false; toast('Données effacées de cet appareil.');
     }
     else if (a === 'tmode') { state.team.mode = v; }
     else if (a === 'tday') { state.team.date = v === '0' ? nextBizDay(iso(now), 0) : nextBizDay(state.team.date, +v); }
@@ -962,8 +1131,8 @@
     if (el.dataset.a === 'tdate') { if (el.value) { state.team.date = el.value; render(); } return; }
     if (el.dataset.a === 'tonly') { state.team.only = el.checked; render(); return; }
     if (el.dataset.a === 'groupsel') { settings.group = el.value; save('planif.settings', settings); render(); }
-    else if (el.dataset.a === 'dur') { settings.durs[+el.dataset.v] = Math.max(30, Math.min(400, +el.value || 60)); save('planif.settings', settings); reindex(); render(); }
-    else if (el.dataset.a === 't') { settings[el.dataset.v] = el.type === 'number' ? Math.max(30, Math.min(90, +el.value || 60)) : el.value; save('planif.settings', settings); reindex(); render(); }
+    else if (el.dataset.a === 'dur') { settings.durs[+el.dataset.v] = Math.max(30, Math.min(400, +el.value || 60)); save('planif.settings', settings); saveED(); reindex(); render(); }
+    else if (el.dataset.a === 't') { settings[el.dataset.v] = el.type === 'number' ? Math.max(30, Math.min(90, +el.value || 60)) : el.value; save('planif.settings', settings); saveED(); reindex(); render(); }
     else if (el.id === 'ed-n') { var s = editedSlot(); if (s) { var t = el.value.trim(); if (t) ED.note[s.key] = t; else delete ED.note[s.key]; saveED(); buildEff(); } }
     else if (el.id === 'ed-s' || el.id === 'ed-e') {
       var s2 = editedSlot(); if (!s2) return;
@@ -1002,6 +1171,10 @@
   }, { passive: false });
 
   render();
+  if (SYNC.token && DATA) syncNow(false);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) syncNow(false); });
+  window.addEventListener('online', function () { syncNow(false); });
+  setInterval(function () { if (!document.hidden) syncNow(false); }, 300000);
   if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
     var hadController = !!navigator.serviceWorker.controller, reloaded = false;
     navigator.serviceWorker.addEventListener('controllerchange', function () {
