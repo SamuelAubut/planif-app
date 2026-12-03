@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var APP_VERSION = 'v1.4';
+  var APP_VERSION = 'v1.5';
   var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var JOURS_C = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'];
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -518,6 +518,7 @@
     if (DATA) h += '<div class="note" style="padding:6px 0">' + (TEAM ? 'Équipe : ' + Object.keys(TEAM.teachers).length + ' enseignants et ' + Object.keys(TEAM.groups).length + ' groupes chargés (sur cet appareil seulement).' : 'Horaires de l’équipe non chargés : réimporte ton fichier.') + '</div>';
     if (DATA) h += '<div class="row"><label>Ajouter à mon calendrier<small>Fichier .ics des séances à venir (groupe affiché)</small></label><button class="btn alt" data-a="ics">Exporter</button></div>';
     if (DATA) h += '<div class="row"><label>Effacer mes données<small>Retire la planification, les notes et les modifications de cet appareil</small></label><button class="btn danger" data-a="reset">Effacer</button></div>';
+    h += '<div class="row"><label>Mettre à jour l’application<small>Recharge la dernière version (tes données sont conservées)</small></label><button class="btn alt" data-a="upd">Mettre à jour</button></div>';
     h += '<div class="row"><label>Fermer</label><button class="btn alt" data-a="closesheet">OK</button></div><div class="ver">Mon horaire ' + APP_VERSION + '</div></div></div>';
     return h;
   }
@@ -703,6 +704,15 @@
     else if (a === 'tclear') { state.team.sel = {}; }
     else if (a === 'tgo') { state.team.mode = 'free'; state.team.date = v; state.team.per = state.team.fper; }
     else if (a === 'tdate' || a === 'tonly') { return; }
+    else if (a === 'upd') {
+      toast('Mise à jour…');
+      var done = function () { location.replace(location.pathname + '?maj=' + Date.now()); };
+      Promise.all([
+        ('serviceWorker' in navigator) ? navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }) : null,
+        window.caches ? caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }) : null
+      ]).then(done, done);
+      return;
+    }
     else if (a === 'slot') { state.edit = { key: el.dataset.k, ghost: el.dataset.g === '1' }; state.showMove = false; }
     else if (a === 'add') { state.edit = { add: v }; }
     else if (a === 'closeedit') { state.edit = null; state.showMove = false; }
@@ -757,5 +767,14 @@
   }, { passive: false });
 
   render();
-  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) navigator.serviceWorker.register('sw.js').catch(function () {});
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    var hadController = !!navigator.serviceWorker.controller, reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (hadController && !reloaded && !state.edit && !state.sheet) { reloaded = true; location.reload(); }
+    });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+      reg.update();
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) reg.update(); });
+    }).catch(function () {});
+  }
 })();
