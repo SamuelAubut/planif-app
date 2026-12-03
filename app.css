@@ -180,3 +180,6 @@ input.num { width: 64px; font: inherit; padding: 8px; border-radius: 10px; borde
 .nav .mid input[type=date] { font-weight: 700; text-align: center; }
 .nav .mid small { margin-top: 2px; }
 .tabs button { font-size: 10.5px; }
+
+/* Zone de l'encoche / barre d'état (iPhone) : fond plein pour que le contenu ne transparaisse pas */
+body::before { content: ''; position: fixed; top: 0; left: 0; right: 0; height: var(--safe-t); background: var(--bg); z-index: 30; pointer-events: none; }
