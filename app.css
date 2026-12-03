@@ -217,3 +217,47 @@ input, select, textarea { font-size: 16px; } /* évite le zoom automatique d'iOS
 .syncform a { color: var(--accent); }
 .syncform input { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); }
 .syncform .note { margin-top: 8px; }
+
+/* v2.0 : disposition ordinateur (fenêtre large) — menu à gauche, colonnes */
+.wk5, .cgrid { display: block; }
+@media (min-width: 900px) {
+  :root { --side: 224px; }
+  .tabs { top: 0; bottom: 0; right: auto; width: var(--side); flex-direction: column; justify-content: flex-start; gap: 4px; padding: 20px 12px; border-top: 0; border-right: 1px solid var(--line); background: var(--card); backdrop-filter: none; }
+  .tabs::before { content: 'Mon horaire'; font-weight: 800; font-size: 19px; letter-spacing: -.02em; padding: 4px 12px 18px; }
+  .tabs button { flex: none; flex-direction: row; justify-content: flex-start; gap: 12px; padding: 11px 12px; font-size: 15px; border-radius: 12px; }
+  .tabs button:hover { background: var(--accent-soft); }
+  .tabs button.on { background: var(--accent-soft); }
+  .tabs button svg { width: 22px; height: 22px; }
+  #app { top: 0; left: var(--side); padding: 0 max(32px, calc((100vw - var(--side) - 1040px) / 2)) 48px; }
+  .top { padding-top: 28px; }
+  .top h1 { font-size: 30px; }
+  .icon-btn:hover, .nav button:hover, .btn:hover, .pick:hover { filter: brightness(.96); }
+  .slot, .day .r, .course, .cell, .list-row[data-a], .prow[data-a], .sres { transition: background .12s; }
+  .slot:hover, .cell:hover { background: var(--accent-soft); }
+  .course:hover { box-shadow: 0 2px 4px rgba(20,30,60,.08), 0 8px 22px rgba(20,30,60,.10); }
+  .prow[data-a]:hover, .sres:hover { background: var(--accent-soft); }
+  /* Semaine et horaire d'équipe : cinq colonnes */
+  .wk5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; align-items: start; }
+  .wk5 .day { flex-direction: column; margin: 0; gap: 8px; }
+  .wk5 .day .dn { width: auto; text-align: left; display: flex; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 6px; }
+  .wk5 .day .dn b { font-size: 24px; }
+  .wk5 .day .r { flex-wrap: wrap; }
+  /* Cours : deux colonnes */
+  .cgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .cgrid > .card { margin: 0; }
+  /* Mois plus grand */
+  .grid { gap: 8px; }
+  .cell { min-height: 112px; padding: 8px; }
+  .cell .n { font-size: 14px; }
+  .cell .bars i { font-size: 11.5px; line-height: 17px; }
+  .kpis { gap: 12px; }
+  .kpi b { font-size: 32px; }
+  /* Feuilles : fenêtre centrée au lieu d'un panneau du bas */
+  .sheet-bg { align-items: center; }
+  .sheet { max-width: 580px; max-height: 86vh; border-radius: 20px; padding-bottom: 24px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+  .sheet.tall { height: 72vh; max-height: 72vh; }
+  .toast { bottom: 28px; left: calc(50% + var(--side) / 2); }
+  .ver { text-align: left; }
+}
+@media (min-width: 1500px) { .cgrid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 900px) { .slot .when { width: 104px; } .slot .when b { white-space: nowrap; } }

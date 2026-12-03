@@ -1,6 +1,6 @@
 (function () {
   'use strict';
-  var APP_VERSION = 'v1.9.1';
+  var APP_VERSION = 'v2.0';
   var JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
   var JOURS_C = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven'];
   var MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
@@ -469,6 +469,7 @@
     var h = top('Semaine', '') + filterBar();
     h += '<div class="nav"><button data-a="wk" data-v="-1">‹</button><div class="mid">' + ws.getDate() + ' ' + MOIS_C[ws.getMonth()] + ' – ' + we.getDate() + ' ' + MOIS_C[we.getMonth()] + '<small id="wkh"></small></div><button data-a="wk" data-v="0">Auj.</button><button data-a="wk" data-v="1">›</button></div>';
     var tot = 0, per = {};
+    h += '<div class="wk5">';
     for (var i = 0; i < 5; i++) {
       var ds = iso(addDays(ws, i)), d = EFF[ds], dd = parse(ds), rows = '', any = false;
       ['Am', 'Pm'].forEach(function (p) {
@@ -483,6 +484,7 @@
       rows += '<div style="text-align:right"><button class="mini" data-a="add" data-v="' + ds + '">+ séance</button></div>';
       h += '<div class="' + cls + '"><div class="dn"><span>' + JOURS[dd.getDay()].slice(0, 3) + '</span><b>' + dd.getDate() + '</b></div><div class="rows">' + rows + '</div></div>';
     }
+    h += '</div>';
     var sum = '';
     Object.keys(per).forEach(function (id) { var c = courseById[id]; sum += '<span style="--c:' + c.color + '"><i></i>' + esc(c.name.split(':')[0]) + ' ' + esc(c.groupShort) + ' · ' + fmtH(per[id]) + '</span>'; });
     h += '<div class="card"><h2>Total de la semaine : ' + fmtH(tot) + '</h2><div class="sum">' + (sum || 'Rien de prévu') + '</div></div>';
@@ -525,6 +527,7 @@
     arr.sort(function (a, b) { return rank(a) - rank(b) || (a.next || 'z').localeCompare(b.next || 'z'); });
     var tot = 0, done = 0;
     var totT = 0, doneT = 0, totE = 0, doneE = 0;
+    h += '<div class="cgrid">';
     arr.forEach(function (o) {
       var c = o.c, left = remainingOf(o), evLeft = evalLeftOf(o), total = o.teachTotal, pct = total ? Math.min(100, Math.round(o.done / total * 100)) : 0;
       totT += total; doneT += o.done; totE += o.evalTotal; doneE += o.doneE;
@@ -554,6 +557,7 @@
       }
       h += '</div>';
     });
+    h += '</div>';
     var cell = function (v, l) { return '<div><b style="color:var(--ink);font-size:15px;display:block">' + v + '</b>' + l + '</div>'; };
     h += '<div class="card"><h2>Ensemble — cours</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:var(--muted)">' + cell(fmtH(doneT), 'données') + cell(fmtH(Math.max(0, totT - doneT)), 'restantes') + cell(fmtH(totT), 'au total') + '</div>' +
       '<h2 style="margin-top:12px">Ensemble — évaluations</h2><div style="display:grid;grid-template-columns:repeat(3,1fr);font-size:12px;color:var(--muted)">' + cell(fmtH(doneE), 'faites') + cell(fmtH(Math.max(0, totE - doneE)), 'restantes') + cell(fmtH(totE), 'au total') + '</div></div>';
@@ -682,6 +686,7 @@
       return fa - fb || (a.o.next || 'z').localeCompare(b.o.next || 'z') || a.gc.n.localeCompare(b.gc.n);
     });
     var tc = 0, dc = 0, te = 0, de = 0;
+    h += '<div class="cgrid">';
     list.forEach(function (it) {
       var gc = it.gc, o = it.o, left = Math.max(0, o.teachTotal - o.done), evLeft = Math.max(0, o.evalTotal - o.doneE);
       var pct = o.teachTotal ? Math.min(100, Math.round(o.done / o.teachTotal * 100)) : 0, fin = left <= 0 && evLeft <= 0;
@@ -695,6 +700,7 @@
         (gap !== 0 ? '<div class="badge-warn" style="font-size:12px;margin-top:8px">' + (gap < 0 ? fmtH(-gap) + ' de cours pas encore planifiées' : '+' + fmtH(gap) + ' de cours planifiées en trop') + '</div>' : '') +
         '</div>';
     });
+    h += '</div>';
     if (!list.length) h += '<div class="banner none">Aucun cours trouvé pour ce groupe.</div>';
     else {
       var cell = function (v, l) { return '<div><b style="color:var(--ink);font-size:15px;display:block">' + v + '</b>' + l + '</div>'; };
@@ -728,7 +734,7 @@
       rowsH += '<div class="day' + (ds === t ? ' today' : '') + (off ? ' off ' + d.kind : '') + '"><div class="dn"><span>' + JOURS[dd.getDay()].slice(0, 3) + '</span><b>' + dd.getDate() + '</b></div><div class="rows">' + rows + '</div></div>';
     }
     h += '<div class="nav"><button data-a="hwk" data-v="-1">‹</button><div class="mid">' + ws.getDate() + ' ' + MOIS_C[ws.getMonth()] + ' – ' + we.getDate() + ' ' + MOIS_C[we.getMonth()] + '<small>' + fmtH(tot) + ' cette semaine</small></div><button data-a="hwk" data-v="0">Auj.</button><button data-a="hwk" data-v="1">›</button></div>';
-    return h + rowsH;
+    return h + '<div class="wk5">' + rowsH + '</div>';
   }
 
   function viewTeam() {
@@ -1158,6 +1164,17 @@
   }
   if (!qs.get('date')) setInterval(tick, 60000);
   document.addEventListener('visibilitychange', function () { if (!document.hidden && !qs.get('date')) tick(); });
+
+  // Raccourcis clavier (ordinateur) : / ou Ctrl+K = recherche, Échap = fermer
+  document.addEventListener('keydown', function (e) {
+    var ae = document.activeElement, typing = ae && (ae.tagName === 'TEXTAREA' || ae.tagName === 'INPUT' || ae.tagName === 'SELECT');
+    if (e.key === 'Escape') {
+      if (state.search) state.search = null; else if (state.edit) { state.edit = null; state.showMove = false; } else if (state.sheet) state.sheet = false; else return;
+      render();
+    } else if (DATA && ((e.key === '/' && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k'))) {
+      e.preventDefault(); state.search = { q: '', focus: true }; render();
+    }
+  });
 
   // Bloque le zoom par pincement et le double-tap (iOS ignore user-scalable)
   ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (n) { document.addEventListener(n, function (e) { e.preventDefault(); }, { passive: false }); });
